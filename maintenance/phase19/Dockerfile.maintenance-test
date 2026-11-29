@@ -1,0 +1,22 @@
+# Dedicated synthetic privilege verification; never an application/runtime image.
+# Resolved official Ubuntu 24.04 index, selected with --platform linux/amd64.
+FROM ubuntu:24.04@sha256:562111b88caa79c71391c0c4d3c2114a7d5c35915c20561fd893cb1e07929e6b
+
+# Ubuntu archive signatures remain mandatory. No pip or application dependencies.
+RUN apt-get update \
+    && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+       python3 gpg gpgconf gpg-agent openssl passwd \
+    && groupadd --gid 10001 polymind-test \
+    && useradd --uid 10001 --gid 10001 --no-create-home --home-dir /nonexistent polymind-test \
+    && groupadd --gid 10002 unrelated-test \
+    && useradd --uid 10002 --gid 10002 --no-create-home --home-dir /nonexistent unrelated-test \
+    && groupadd --gid 10003 staging-test \
+    && useradd --uid 10003 --gid 10003 --no-create-home --home-dir /nonexistent staging-test \
+    && mkdir -p /usr/local/share/polymind-maintenance-test \
+    && dpkg-query -W > /usr/local/share/polymind-maintenance-test/packages.txt \
+    && cp /etc/apt/sources.list.d/ubuntu.sources /usr/local/share/polymind-maintenance-test/ubuntu.sources \
+    && rm -rf /var/lib/apt/lists/*
+
+ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
+USER 0:0
+CMD ["/usr/bin/python3", "-I", "--version"]

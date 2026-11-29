@@ -42,6 +42,15 @@ synthetic validation. No transfer, new login, Azure activation or inference is a
 VM deallocation remains historical operator-reported evidence, without a new cloud query.
 Earlier dated entries below retain their historical scope.
 
+Secure transfer follow-up: the standalone [maintenance receiver and future runbook](docs/operations/phase_19_secure_credential_transfer.md)
+now prepare fixed Streamlit, encrypted TLS-pair and conditional provider installation with
+synthetic GPG/OpenSSL/path/interruption tests. See the [engineering report](docs/codex/reports/phase_19b_secure_credential_transfer_mechanism_preparation.md)
+for historical regression evidence. The supplementary [A9 privilege report](docs/codex/reports/phase_19b_secure_credential_transfer_a9_privilege_verification.md)
+records 125 passing checks using real root/10001 transitions and Linux access denial in an
+isolated Ubuntu 24.04 maintenance image: A9 PASS. Windows/remote operational acceptance
+remains pending; execution-material provisioning remains conditional design.
+No credentials were accessed/transferred and no Azure activation occurred. Gate A stays BLOCKED.
+
 ### Historical Phase 19 status — 27 November 2026
 
 Phase 19A COMPLETE; Phase 19B ACTIVE; Phase 19C NOT STARTED. **Operational Gate A remains

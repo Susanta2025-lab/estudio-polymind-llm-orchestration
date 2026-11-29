@@ -338,3 +338,23 @@ controlled deployment/private acceptance, bounded reconciliation/recovery/deallo
 privacy/semantic/session, provider/capabilities, current budgets/shared quotas/obligations and
 independent signing/trust/window/call bounds remain pending. Gate A BLOCKED; Phase 19A COMPLETE;
 19B ACTIVE; 19C NOT_STARTED. The four local stages are activity subdivisions, not new phases.
+
+## 29 November 2026 — Secure transfer mechanism engineering
+
+The [standalone receiver/runbook](../operations/phase_19_secure_credential_transfer.md) implements
+the reviewed encrypted interactive transfer design for fixed Streamlit, TLS-pair and conditional
+provider installation, with trusted approval descriptors and synthetic attack/failure coverage.
+The [engineering report](../codex/reports/phase_19b_secure_credential_transfer_mechanism_preparation.md)
+records new tests separately from historical CI/regression. Maintenance is excluded from the
+production image; runtime/Compose/provider/identity/execution contracts remain unchanged.
+
+The supplementary [A9 privilege report](../codex/reports/phase_19b_secure_credential_transfer_a9_privilege_verification.md)
+closes local A9 with 125 standalone checks of Linux privileges and artifact contracts in an
+isolated Ubuntu 24.04 maintenance
+image, preserving the receiver and production image. Review remaining Windows transfer,
+remote privileges/host trust and operational acceptance limitations before any operational use.
+Execution verification material remains a separately approved complete-set design,
+not an implemented trust/permission installer. All remaining Gate A inputs and Gates B–E
+authorization/order remain mandatory. No credential/identity acquisition, transfer, Azure
+activation, enrollment or provider call occurred. 19A COMPLETE; 19B ACTIVE; 19C NOT_STARTED;
+operational Gate A BLOCKED. No new project phase is introduced.

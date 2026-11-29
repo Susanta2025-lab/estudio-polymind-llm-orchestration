@@ -2,6 +2,9 @@
 
 Current evidence is reconciled in the [29 November bootstrap consolidation](#29-november-2026--local-bootstrap-complete-gate-a-still-blocked)
 and its linked report; conditional transfer procedures remain in the [27 November readiness addendum](#27-november-2026--operational-evidence-and-gate-a-readiness).
+For the implemented offline receiver and future transfer procedure, use the
+[secure credential transfer guide](phase_19_secure_credential_transfer.md). It supersedes the
+compilation-only proposed receiver for supported artifact types; actual use is not authorized.
 Earlier dated registration, credential, PKI, Windows and transfer procedures/pending findings
 below are historical; do not repeat completed operator actions. The prior BatchMode=yes
 transfer is blocked for the reported locked Windows key and disabled agent. Read the current
@@ -1078,3 +1081,23 @@ and approval ordering remain authoritative. No Azure host-trust/transfer/deploye
 is inferred, and no activation/transfer/enrollment/inference is authorized here. Local bootstrap
 and the future Azure tunnel must remain mutually exclusive on Windows/WSL 9443. VM deallocation
 is historical operator evidence only. 19A COMPLETE; 19B ACTIVE; 19C NOT_STARTED.
+
+## 29 November 2026 — Secure maintenance receiver preparation
+
+The [dedicated guide](phase_19_secure_credential_transfer.md) and
+[engineering report](../codex/reports/phase_19b_secure_credential_transfer_mechanism_preparation.md)
+record standalone fixed-destination receiver preparation for encrypted Streamlit TOML, an
+encrypted TLS pair and a conditionally approved provider credential. Root-custodied approval
+descriptors bind exact ciphertext/plaintext size/hash; original TOML remains 474/516 bytes.
+No-overwrite publication preserves uncertain state; TLS pair startup requires services stopped
+and successful explicit verification, since the pair is not atomically installed as a set.
+
+The supplementary [A9 privilege report](../codex/reports/phase_19b_secure_credential_transfer_a9_privilege_verification.md)
+now records 125 passing privilege/access-control and artifact-contract checks in Ubuntu 24.04
+maintenance image; local A9 is PASS. This uses synthetic credentials and does not establish
+actual transfer acceptance. Native PowerShell syntax parsing passed historically; real Windows
+transfer, VM host trust and remote maintenance privileges remain pending. Execution-authority
+provisioning is conditional design only; trust,
+revocation and permission records are not accepted by this receiver. Preserve all existing
+Gates A–E and independent source/privacy/provider/finance/quota/execution approvals. No runtime,
+authority, image or operational configuration was replaced. Gate A BLOCKED; 19B ACTIVE; 19C NOT_STARTED.

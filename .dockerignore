@@ -40,6 +40,9 @@ results/
 
 experiments/
 
+# Host-custodied maintenance tools are not application-image inputs.
+maintenance/
+
 # Local authorization/accounting authorities and their SQLite sidecars.
 *.sqlite
 *.sqlite-*
