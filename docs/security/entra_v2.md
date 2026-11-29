@@ -1,7 +1,8 @@
 # Microsoft Entra v2 access tokens — Phase 17H-L
 
-Current Phase 19B evidence: [27 November identity and operational review](../codex/reports/phase_19b_operational_evidence_reconciliation_and_gate_a_readiness_review.md).
-Earlier dated findings below retain their original scope; actual browser/API acceptance is pending.
+Current Phase 19B evidence: [29 November local bootstrap operational report](../codex/reports/phase_19b_local_identity_bootstrap_operational_evidence_consolidation.md).
+Earlier dated findings retain their original scope. Actual local Entra/API-token acceptance is
+supported by supplied operator evidence; deployed Azure browser/API acceptance remains pending.
 
 ## Phase 18 browser-authentication distinction — 14 November 2026
 
@@ -195,3 +196,20 @@ cookies are signed, not encrypted; logout does not establish provider-token revo
 The [report](../codex/reports/phase_19b_local_identity_bootstrap_utility.md) distinguishes offline
 synthetic verification from still unauthorized actual Entra acceptance. Production cookie,
 credentials, registrations, authorities and execution gates remain unchanged. Gate A BLOCKED.
+
+## 29 November 2026 — Completed local authentication and candidate review
+
+The [operational report](../codex/reports/phase_19b_local_identity_bootstrap_operational_evidence_consolidation.md)
+consolidates supplied terminal/browser evidence for one authorized local Entra session,
+production API-token verification plus bootstrap-only signed `azp` validation, canonical identity
+derivation, explicit protected export and read-only candidate validation. This resolves local
+API-subject acquisition; the actual subject/canonical IDs remain private. No raw claims or
+private evidence were accessed during documentation. Stage 4 did not reverify the original
+signature; the unsigned, owner-editable candidate and protected checksum are historical
+acquisition/integrity evidence, not independently signed enrollment or execution authority.
+
+Operator-confirmed cleanup preserved the production cookie and protected evidence. Independent
+off-device backup verification is operator-confirmed; manual PKI risk was explicitly accepted,
+with no automated browser revocation. Future login needs new bounded authorization. Production
+enrollment, owner-bound runtime/source configuration, all financial/provider/execution gates
+and deployed Azure acceptance remain pending. Gate A BLOCKED; 19B ACTIVE; 19C NOT_STARTED.

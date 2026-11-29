@@ -1,6 +1,6 @@
 # Phase 19 deployment architecture — assessment decision
 
-Current evidence: [27 November operational review](../codex/reports/phase_19b_operational_evidence_reconciliation_and_gate_a_readiness_review.md).
+Current evidence: [29 November local bootstrap operational report](../codex/reports/phase_19b_local_identity_bootstrap_operational_evidence_consolidation.md).
 Earlier dated findings below are historical; the final addendum governs current readiness.
 
 Current stage boundary — 21 November 2026: **19A COMPLETE; 19B ACTIVE** for offline
@@ -292,3 +292,21 @@ private custody, ephemeral cookie/session/site cleanup and Windows/WSL port excl
 Existing staged Azure image does not include this utility and remains a production candidate
 under its prior provenance/acceptance limits. Native bootstrap needs no image build; no binary
 equivalence with a hypothetical new build is claimed. Gate A operational closure remains BLOCKED.
+
+## 29 November 2026 — Local identity acquisition operationally exercised
+
+Supplied operator terminal/browser evidence, consolidated in the [operational report](../codex/reports/phase_19b_local_identity_bootstrap_operational_evidence_consolidation.md),
+supports all four local stages complete, including actual Entra API-token verification,
+bootstrap browser-client binding, protected candidate export and production-compatible
+canonical-ID recomputation. The isolated UI resolved acquisition before production startup;
+no authority/runtime/provider was initialized. Temporary session/preparation inputs were
+removed while the separate protected evidence directory was retained, with production cookie
+unchanged. The candidate remains unsigned historical evidence, not enrollment or execution.
+
+Native application restrictions still provide no OS filesystem sandbox or destination-level
+egress enforcement. Manual PKI risk was accepted and off-device backup verification is
+operator-confirmed; browser revocation is not automated. Five-service production topology,
+seven authorities, staged Azure image provenance and provider-neutral boundaries are unchanged.
+Separately authorized enrollment/source/runtime, transfer, provider/financial/shared-quota and
+independent execution inputs, plus deployed Azure acceptance, remain open. No future login or
+activation is authorized. Gate A BLOCKED; 19A COMPLETE; 19B ACTIVE; 19C NOT_STARTED.

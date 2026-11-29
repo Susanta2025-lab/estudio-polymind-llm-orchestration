@@ -1,6 +1,7 @@
 # Phase 19B bounded implementation plan
 
-Current evidence and conditional runbook: [27 November Gate A review](../codex/reports/phase_19b_operational_evidence_reconciliation_and_gate_a_readiness_review.md).
+Current evidence: [29 November local bootstrap operational report](../codex/reports/phase_19b_local_identity_bootstrap_operational_evidence_consolidation.md).
+Conditional deployment procedures remain in the [27 November Gate A review](../codex/reports/phase_19b_operational_evidence_reconciliation_and_gate_a_readiness_review.md).
 Earlier dated plans below retain their historical scope; no operational authorization is granted.
 
 Current stage boundary — 21 November 2026: **19A COMPLETE; 19B ACTIVE** for offline
@@ -314,3 +315,26 @@ semantic/session/provider/capability/finance/shared-quota/obligation/independent
 Azure activation/cost/private access/recovery/closure and deployed browser acceptance remain.
 No new formal phase, production dependency change, image rebuild/transfer, inference or
 operational Gate A closure is authorized here. 19A COMPLETE; 19B ACTIVE; 19C NOT_STARTED.
+
+## 29 November 2026 — Local bootstrap complete; remaining operational work
+
+The [operational consolidation](../codex/reports/phase_19b_local_identity_bootstrap_operational_evidence_consolidation.md)
+records supplied operator evidence for all four completed local stages, actual Entra/API-token
+verification, protected candidate acquisition/review and cleanup. Manual PKI risk was accepted;
+independent off-device backup verification is operator-confirmed. Historical final engineering
+regression passed 3,418 tests; hosted CI 45966945635 independently confirms success at `a4d3531`.
+CI build success does not deploy a replacement Azure image. No full suite was rerun for documentation.
+
+Next is operator review/freeze of remaining Gate A inputs, preparation and synthetic validation
+of a secure transfer mechanism, and separate authorization for protected candidate provenance/
+enrollment mapping. No actual enrollment, source approval, sensitive manifest generation,
+credential transfer or Azure activation is authorized by this update. Unsigned candidate
+consistency/checksum evidence is not independent authenticity or execution permission; another
+separately authorized login may be needed if future provenance/freshness is insufficient.
+
+Preserve Gates A–E and independent provider/data/financial/execution decisions: fresh
+infrastructure authorization/revalidation, secure provisioning and deliberate authorities,
+controlled deployment/private acceptance, bounded reconciliation/recovery/deallocation. Source/
+privacy/semantic/session, provider/capabilities, current budgets/shared quotas/obligations and
+independent signing/trust/window/call bounds remain pending. Gate A BLOCKED; Phase 19A COMPLETE;
+19B ACTIVE; 19C NOT_STARTED. The four local stages are activity subdivisions, not new phases.

@@ -5,6 +5,15 @@ by the implementation task.** Phase 19A COMPLETE; 19B ACTIVE; 19C NOT_STARTED.
 Review the [engineering report](../codex/reports/phase_19b_local_identity_bootstrap_utility.md)
 and obtain separate authorization before operational provisioning or `serve`.
 
+Current evidence — 29 November 2026: the [operational consolidation report](../codex/reports/phase_19b_local_identity_bootstrap_operational_evidence_consolidation.md)
+records all four local stages complete on supplied operator evidence at reviewed
+`a4d3531f93486d651487d37d522a0de115cf3748`, including one actual Entra authentication,
+protected candidate export, read-only validation and cleanup. That bounded authorization has
+been exercised; **every future session still requires separate authorization and fresh
+prerequisite checks**. No future provisioning or `serve` is authorized by this record.
+The unsigned candidate grants no enrollment/execution authority; protected provenance review
+and separately authorized enrollment remain required. Gate A BLOCKED; 19B ACTIVE; 19C NOT_STARTED.
+
 This maintenance utility acquires native Streamlit browser authentication and independently
 verifies only the API access token. It exports sensitive enrollment-candidate evidence, never
 enrollment, source approval, execution permission or an executable manifest. Production startup,
@@ -12,7 +21,7 @@ Compose, ordinary Chat/Documents and existing development launchers do not invok
 
 ## 1. Prerequisites and local acceptance
 
-Use the reviewed working tree based on `b5f16926100ca1712f85c39f5fc579fbad88829d` (or the later
+Use the reviewed working tree based on `a4d3531f93486d651487d37d522a0de115cf3748` (or the later
 operator-reviewed checkpoint) and the existing Python 3.10 `estudio_polymind` environment with
 pinned Streamlit 1.58.0/Authlib and installed project dependencies. Check the report's final
 regression evidence. No installation, image build, Azure, SSH, provider or production state is

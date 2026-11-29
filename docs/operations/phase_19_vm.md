@@ -1,6 +1,7 @@
 # Phase 19 private VM foundation — offline operations
 
-Current evidence and procedure precedence are reconciled in the [27 November readiness addendum](#27-november-2026--operational-evidence-and-gate-a-readiness).
+Current evidence is reconciled in the [29 November bootstrap consolidation](#29-november-2026--local-bootstrap-complete-gate-a-still-blocked)
+and its linked report; conditional transfer procedures remain in the [27 November readiness addendum](#27-november-2026--operational-evidence-and-gate-a-readiness).
 Earlier dated registration, credential, PKI, Windows and transfer procedures/pending findings
 below are historical; do not repeat completed operator actions. The prior BatchMode=yes
 transfer is blocked for the reported locked Windows key and disabled agent. Read the current
@@ -1055,3 +1056,25 @@ configuration. All existing Gate A source/privacy/review/provider/finance/quota/
 execution, backup/revocation/remote trust/transfer and live-acceptance conditions remain.
 Gates B–E and pinned staged application/Redis/Chroma artifacts are unchanged; no Azure rebuild
 or transfer is needed for this local utility. Operational Gate A BLOCKED; 19B ACTIVE; 19C NOT_STARTED.
+
+## 29 November 2026 — Local bootstrap complete; Gate A still blocked
+
+The [operational evidence report](../codex/reports/phase_19b_local_identity_bootstrap_operational_evidence_consolidation.md)
+records all four local stages complete on supplied operator evidence: security readiness,
+preparation, one actual Entra authentication/API-token verification and protected export,
+then read-only schema/anchor/canonical-ID/timestamp review. Temporary credentials were removed,
+ports/processes released and protected evidence retained; production cookie unchanged.
+Independent Google Drive off-device backup custody/verification is operator-confirmed, with no
+independently supplied downloaded-copy checksum/recovery output. All four manual PKI risk
+conditions were accepted on 27 November; existing maintenance deadlines remain operator duties,
+without automated revocation enforcement.
+
+The local acquisition dependency is resolved; production enrollment is NOT_PERFORMED. The
+unsigned candidate needs separately authorized protected provenance/mapping review. Secure
+transfer-mechanism preparation/synthetic validation, source/privacy/semantic/session approvals,
+current provider/capabilities/finance/shared quotas/obligations and independent execution
+authority remain open. Gate A stays BLOCKED. The earlier [Gates A–E](#next-authorized-session--gates-ae)
+and approval ordering remain authoritative. No Azure host-trust/transfer/deployed acceptance
+is inferred, and no activation/transfer/enrollment/inference is authorized here. Local bootstrap
+and the future Azure tunnel must remain mutually exclusive on Windows/WSL 9443. VM deallocation
+is historical operator evidence only. 19A COMPLETE; 19B ACTIVE; 19C NOT_STARTED.

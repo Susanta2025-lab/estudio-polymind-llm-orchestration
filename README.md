@@ -22,7 +22,27 @@ Estudio PolyMind is a production-style AI engineering platform for **multi-LLM o
 
 The project is deliberately provider-neutral. Local development can use **Ollama**; external inference uses the existing **OpenAI-compatible adapter**, which can target services such as **Azure Foundry**, **OpenAI-style endpoints**, or a separately operated **vLLM** server.
 
-## Phase 19 status — 27 November 2026
+## Phase 19 status — 29 November 2026
+
+Phase 19A COMPLETE; Phase 19B ACTIVE; Phase 19C NOT_STARTED. **Operational Gate A remains
+BLOCKED.** The [Local Identity Bootstrap operational report](docs/codex/reports/phase_19b_local_identity_bootstrap_operational_evidence_consolidation.md)
+consolidates operator-supplied evidence for all four completed local stages: security readiness,
+preparation, one actual Entra authentication/API-token verification with protected candidate
+export, and read-only candidate validation. Independent off-device backup verification is
+operator-confirmed; manual PKI risk was explicitly accepted on 27 November. The unsigned
+candidate remains protected historical identity evidence, with no enrollment or execution grant.
+
+Historical final offline regression: 3,418 passed, zero failures/errors/skips. Read-only GitHub
+metadata independently confirms CI run 45966945635 succeeded at reviewed `a4d3531`; its Docker
+build does not replace the Azure-staged image. No private evidence/credential was accessed
+during documentation. Secure transfer, separately authorized enrollment/owner-bound runtime,
+source/privacy, provider/finance/quota and independent execution approvals remain pending.
+Next: operator review of remaining Gate A inputs and secure transfer-mechanism preparation/
+synthetic validation. No transfer, new login, Azure activation or inference is authorized.
+VM deallocation remains historical operator-reported evidence, without a new cloud query.
+Earlier dated entries below retain their historical scope.
+
+### Historical Phase 19 status — 27 November 2026
 
 Phase 19A COMPLETE; Phase 19B ACTIVE; Phase 19C NOT STARTED. **Operational Gate A remains
 BLOCKED.** The operator reports private Streamlit TOML/cookie preparation, verified encrypted
@@ -892,7 +912,7 @@ Phase 17H adds explicitly invoked [offline benchmarks and a quality rubric](docs
 | 17I | External User Verification | Bounded engineering and all three development stages complete; actual external verification DEFERRED, formal acceptance PENDING; subsequent engineering permitted |
 | 18 | Secure Document Productization and Azure Deployment Readiness | 18.1 assessment COMPLETE; 18.2 local implementation/verification ENGINEERING PASS; 18.3 documentation/engineering closure COMPLETE in local synthetic scope, operator acceptance pending. `AKS_NOT_REQUIRED`; Azure deployment NOT PERFORMED; production readiness NOT ESTABLISHED |
 | 19A | Readiness Assessment | COMPLETE |
-| 19B | Offline Implementation, Azure Deployment, Live Integration and Validation | ACTIVE / WITH_CONDITIONS — local credential/PKI/Windows/SSH preparation operator-reported complete; Gate A blocked by identity bootstrap/enrollment and remaining source/provider/finance/custody approvals; VM reported deallocated |
+| 19B | Offline Implementation, Azure Deployment, Live Integration and Validation | ACTIVE / WITH_CONDITIONS — local identity bootstrap complete on supplied operator evidence; unsigned candidate retained, production enrollment not performed; Gate A blocked by remaining runtime/source/privacy/provider/finance/quota/execution and transfer requirements; VM historically reported deallocated |
 | 19C | Final Documentation and Engineering Closure | NOT STARTED |
 
 Overall Phase 17 status: `ENGINEERING_COMPLETE_REVIEW_DEFERRED`. The
@@ -1026,10 +1046,10 @@ Focus areas:
 **Status:** Active development — production-style portfolio platform
 
 **Current milestone:** Phase 19B ACTIVE / WITH_CONDITIONS — local operational preparation
-reconciled; Gate A BLOCKED. Review identity bootstrap, custody/revocation risk and remaining
-approval inputs before seeking a separate maintenance session. VM reported deallocated. Phase 19A
+and all four identity-bootstrap stages reconciled; Gate A BLOCKED. Review remaining transfer,
+enrollment/source/privacy/provider/finance/quota and execution inputs. VM historically reported deallocated. Phase 19A
 COMPLETE; Phase 19C Final Documentation and Engineering Closure NOT STARTED.
-See the [27 November operational readiness review](docs/codex/reports/phase_19b_operational_evidence_reconciliation_and_gate_a_readiness_review.md).
+See the [29 November operational evidence report](docs/codex/reports/phase_19b_local_identity_bootstrap_operational_evidence_consolidation.md).
 
 **Retained Phase 18 milestone:** `PHASE_18_ENGINEERING_COMPLETE_LOCAL_SCOPE` and
 `PHASE_18_3_DOCUMENTATION_PASS`; operator administrative acceptance pending.
@@ -1052,7 +1072,7 @@ interface with synthetic inference and bounded selected-document Q&A.
 If you find the project useful, consider starring the repository.
 
 
-## 27 November 2026 — Local identity bootstrap utility
+## Historical — 27 November 2026 local identity bootstrap utility
 
 Phase 19B now includes an explicitly invoked native WSL maintenance utility, independent of
 production API/runtime, authorities, Redis/Chroma and inference. It reuses native Streamlit
