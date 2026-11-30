@@ -1,5 +1,6 @@
 """Real GPG/OpenSSL/PTY integration on synthetic state; ownership remains modeled."""
 
+import errno
 import json
 import os
 import pty
@@ -146,14 +147,57 @@ def test_real_openssl_negative_validation(receiver, tls_material, fault):
         receiver.validate_tls(payload, value)
 
 
-def test_bounded_real_timeout_output_and_stderr(receiver):
-    assert receiver.bounded(["/usr/bin/printf", "synthetic"], limit=9) == b"synthetic"
+def test_bounded_real_timeout_output_and_stderr(receiver, tmp_path, capfd):
+    # Coreutils aliases may be symlinks or multi-call entrypoints. Use an explicitly
+    # validated regular interpreter; no receiver executable policy is relaxed.
+    python = str(Path("/usr/bin/python3").resolve(strict=True))
+    receiver.trusted_executable(python)
+
+    def program(name, source):
+        # A real child marker proves rejection occurred after executable validation.
+        return [
+            python,
+            "-I",
+            "-c",
+            "import os; from pathlib import Path; "
+            f"Path({str(tmp_path / name)!r}).write_text(str(os.getpid()))\n{source}",
+        ]
+
+    assert (
+        receiver.bounded(program("stdout", "os.write(1, b'synthetic')"), limit=9)
+        == b"synthetic"
+    )
     with pytest.raises(receiver.Rejected):
-        receiver.bounded(["/usr/bin/printf", "too-much-output"], limit=3)
+        receiver.bounded(program("excess", "os.write(1, b'too-much-output')"), limit=3)
     with pytest.raises(receiver.Rejected):
-        receiver.bounded(["/usr/bin/sleep", "2"], timeout=0.03)
+        receiver.bounded(program("timeout", "import time; time.sleep(10)"), timeout=1)
+    with pytest.raises(ProcessLookupError):
+        os.kill(int((tmp_path / "timeout").read_text()), 0)
     with pytest.raises(receiver.Rejected):
-        receiver.bounded(["/usr/bin/ls", "/nonexistent-SYNTHETIC-SECRET"], limit=1024)
+        receiver.bounded(
+            program(
+                "stderr", "os.write(2, b'SYNTHETIC-DO-NOT-ECHO'); raise SystemExit(7)"
+            ),
+            limit=1024,
+        )
+    assert all(
+        (tmp_path / name).is_file()
+        for name in ("stdout", "excess", "timeout", "stderr")
+    )
+    captured = capfd.readouterr()
+    assert captured.out == captured.err == ""
+
+
+def test_trusted_executable_rejects_symlink(receiver, private_fs):
+    python = Path("/usr/bin/python3").resolve(strict=True)
+    receiver.trusted_executable(python)
+    alias = private_fs / "python-alias"
+    alias.symlink_to(python)
+    # private_fs adapts only test-directory custody; the actual leaf open retains
+    # O_NOFOLLOW, without mocked executable validation or symlink metadata.
+    with pytest.raises(OSError) as failure:
+        receiver.trusted_executable(alias)
+    assert failure.value.errno == errno.ELOOP
 
 
 def test_stdlib_tomllib_and_no_terminal_in_clean_python312(auth_payload):
