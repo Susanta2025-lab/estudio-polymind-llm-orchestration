@@ -286,11 +286,14 @@ revision, operator custody, verification/export/cleanup outcome and any uncertai
 
 ## 7. Subsequent enrollment review
 
-Current preparation, 30 November: follow the dedicated
-[protected runtime enrollment/owner-scope runbook](phase_19_runtime_enrollment_preparation.md).
-Its script validates historical evidence and prepares only a non-runtime private fragment
-in a separately authorized operator session. No new authentication, candidate access or
-operational mapping occurred during that engineering task. Do not repeat the completed bootstrap.
+Current evidence, 30 November: the [runtime enrollment/owner-scope activity](phase_19_runtime_enrollment_preparation.md)
+is complete across engineering preparation, actual protected operator mapping and evidence
+consolidation. The [new report](../codex/reports/phase_19b_runtime_enrollment_owner_bound_configuration_operational_evidence_consolidation.md)
+attributes mapping/owner-scope and fragment verification PASS to supplied operator evidence;
+the original candidate was preserved. The local mapping session has closed. No current token
+authentication, production enrollment, SourceApproval or runtime initialization follows.
+Next recommended is separately authorized owner-bound source selection/SourceApproval
+preparation within Gate A. Do not repeat bootstrap or mapping under the expired authorization.
 
 A trusted operator reviews candidate provenance through a protected local channel: reviewed
 code/revision and device, controlled session/custody, approved Entra browser/API trust, successful

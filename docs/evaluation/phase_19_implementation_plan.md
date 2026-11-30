@@ -1,6 +1,6 @@
 # Phase 19B bounded implementation plan
 
-Current evidence: [29 November local bootstrap operational report](../codex/reports/phase_19b_local_identity_bootstrap_operational_evidence_consolidation.md).
+Current evidence: [30 November runtime enrollment preparation consolidation](../codex/reports/phase_19b_runtime_enrollment_owner_bound_configuration_operational_evidence_consolidation.md).
 Conditional deployment procedures remain in the [27 November Gate A review](../codex/reports/phase_19b_operational_evidence_reconciliation_and_gate_a_readiness_review.md).
 Earlier dated plans below retain their historical scope; no operational authorization is granted.
 
@@ -358,3 +358,32 @@ not an implemented trust/permission installer. All remaining Gate A inputs and G
 authorization/order remain mandatory. No credential/identity acquisition, transfer, Azure
 activation, enrollment or provider call occurred. 19A COMPLETE; 19B ACTIVE; 19C NOT_STARTED;
 operational Gate A BLOCKED. No new project phase is introduced.
+
+## 30 November 2026 — Runtime enrollment preparation complete; Gate A blocked
+
+The [operational consolidation](../codex/reports/phase_19b_runtime_enrollment_owner_bound_configuration_operational_evidence_consolidation.md)
+closes all three runtime enrollment/owner-bound configuration preparation stages. Historical
+Stage 1 synthetic checks (95), focused regression (449) and R1–R16 remain preserved. Supplied
+operator evidence records actual candidate integrity/schema/canonical tenant/owner mapping,
+owner-scope preparation and exclusive protected fragment publication/readback PASS; original
+606-byte candidate retained, 607-byte fragment verified at 0600. Incorrect checksum input was
+reconciled against the prior-session reference without code or validation changes. Protected
+reference custody remains operator-attested; the unsigned expired-token candidate supplies no
+current authentication. The mapping authorization ended with recorded 10:44:07 UTC closure.
+
+This resolves preparation only. No production enrollment, SourceApproval, complete manifest,
+Principal registration or authority initialization occurred. The fragment is not consumed by
+startup. Existing five-service architecture, canonical derivation, provider neutrality and
+independent fail-closed execution boundary remain unchanged. No Azure state was queried;
+historically reported deallocation is retained without fresh verification.
+
+Next recommended is separately authorized **owner-bound source selection and SourceApproval
+preparation** within Gate A: exact immutable bytes/hash, classification/rights/native eligibility,
+provider-processing/privacy/retention, genuine approver authority and applicable session/consent/
+independent semantic review requirements. Owner identity alone supplies no approval. This
+precedes complete manifest assembly and Gate C initialization. Provider/capability configuration,
+financial/shared-quota/obligation review and independent execution custody remain separate
+Gate A requirements; transfer operational acceptance and fresh infrastructure/host/privilege
+review precede Gate C provisioning. Preserve Gates B–E and A1–A6 independent approval decisions.
+No next activity, cloud lifecycle, login, transfer, production initialization or model execution
+is authorized. Gate A BLOCKED; Phase 19A COMPLETE; 19B ACTIVE; 19C NOT_STARTED.

@@ -24,6 +24,28 @@ The project is deliberately provider-neutral. Local development can use **Ollama
 
 ## Phase 19 status — 30 November 2026
 
+**Runtime enrollment and owner-bound configuration preparation is COMPLETE across all three
+activity stages.** The [operational evidence report](docs/codex/reports/phase_19b_runtime_enrollment_owner_bound_configuration_operational_evidence_consolidation.md)
+consolidates historical engineering preparation, supplied operator evidence of successful actual
+mapping and protected output verification, and documentation review. All eight technical mapping
+checks passed; the original 606-byte candidate was retained and a 607-byte preparation-only
+fragment verified at 0600. The authorized local session closed at 10:44:07 UTC within its
+10:20:22–10:50:22 UTC window. Review/closure times are recorded interaction times.
+
+The expired-token candidate remains unsigned historical evidence; checksum reconciliation
+establishes byte equality with the recovered prior-session reference, with protected-reference
+custody operator-attested. No current authentication is claimed. Read-only GitHub evidence
+confirms CI run `46395521836`/job `141768435246` succeeded at `ce0c8aa`.
+Production enrollment, SourceApproval, complete manifest and runtime initialization remain
+unperformed; execution NO. Secure transfer operational acceptance, source/privacy/session,
+provider/financial/quota and independent execution approvals remain pending. Gate A BLOCKED;
+19A COMPLETE; 19B ACTIVE; 19C NOT_STARTED. VM deallocation remains historical operator-reported
+posture without a fresh Azure query. Next recommended, separately authorized preparation:
+owner-bound source selection and SourceApproval preparation within Gate A. No continuing
+operational authorization is granted.
+
+### Historical Phase 19 status — 30 November 2026, Stage 1 preparation
+
 Offline [runtime enrollment and owner-scope preparation](docs/operations/phase_19_runtime_enrollment_preparation.md)
 is complete; the [report](docs/codex/reports/phase_19b_runtime_enrollment_owner_bound_configuration_preparation.md)
 records source contracts, synthetic verification and the protected future operator procedure.
@@ -935,7 +957,7 @@ Phase 17H adds explicitly invoked [offline benchmarks and a quality rubric](docs
 | 17I | External User Verification | Bounded engineering and all three development stages complete; actual external verification DEFERRED, formal acceptance PENDING; subsequent engineering permitted |
 | 18 | Secure Document Productization and Azure Deployment Readiness | 18.1 assessment COMPLETE; 18.2 local implementation/verification ENGINEERING PASS; 18.3 documentation/engineering closure COMPLETE in local synthetic scope, operator acceptance pending. `AKS_NOT_REQUIRED`; Azure deployment NOT PERFORMED; production readiness NOT ESTABLISHED |
 | 19A | Readiness Assessment | COMPLETE |
-| 19B | Offline Implementation, Azure Deployment, Live Integration and Validation | ACTIVE / WITH_CONDITIONS — local identity bootstrap complete on supplied operator evidence; unsigned candidate retained, production enrollment not performed; Gate A blocked by remaining runtime/source/privacy/provider/finance/quota/execution and transfer requirements; VM historically reported deallocated |
+| 19B | Offline Implementation, Azure Deployment, Live Integration and Validation | ACTIVE / WITH_CONDITIONS — local identity bootstrap and all three runtime enrollment preparation stages complete on attributed evidence; protected fragment verified, production enrollment not performed; Gate A blocked by remaining runtime/source/privacy/provider/finance/quota/execution and transfer requirements; VM historically reported deallocated |
 | 19C | Final Documentation and Engineering Closure | NOT STARTED |
 
 Overall Phase 17 status: `ENGINEERING_COMPLETE_REVIEW_DEFERRED`. The
@@ -1068,11 +1090,13 @@ Focus areas:
 
 **Status:** Active development — production-style portfolio platform
 
-**Current milestone:** Phase 19B ACTIVE / WITH_CONDITIONS — local operational preparation
-and all four identity-bootstrap stages reconciled; Gate A BLOCKED. Review remaining transfer,
-enrollment/source/privacy/provider/finance/quota and execution inputs. VM historically reported deallocated. Phase 19A
-COMPLETE; Phase 19C Final Documentation and Engineering Closure NOT STARTED.
-See the [29 November operational evidence report](docs/codex/reports/phase_19b_local_identity_bootstrap_operational_evidence_consolidation.md).
+**Current milestone:** Phase 19B ACTIVE / WITH_CONDITIONS — local bootstrap and all three
+runtime enrollment/owner-bound preparation stages complete; actual protected mapping PASS
+on supplied operator evidence. Gate A BLOCKED. Review remaining owner-bound source/privacy/
+session, provider/finance/quota, secure-transfer acceptance and independent execution inputs.
+Production enrollment and runtime initialization remain unperformed. VM historically reported
+deallocated; Phase 19A COMPLETE; Phase 19C NOT_STARTED. See the
+[30 November operational evidence report](docs/codex/reports/phase_19b_runtime_enrollment_owner_bound_configuration_operational_evidence_consolidation.md).
 
 **Retained Phase 18 milestone:** `PHASE_18_ENGINEERING_COMPLETE_LOCAL_SCOPE` and
 `PHASE_18_3_DOCUMENTATION_PASS`; operator administrative acceptance pending.

@@ -1,11 +1,36 @@
 # Phase 19B runtime enrollment and owner-scope preparation
 
-30 November 2026. **Prepared procedure; operational execution requires a separately
-authorized local operator session.** Engineering verification uses synthetic inputs only.
-The actual candidate, private integrity reference and identity values were not accessed.
-See the [engineering report](../codex/reports/phase_19b_runtime_enrollment_owner_bound_configuration_preparation.md)
-and [task record](../codex/prompts/phase_19b_runtime_enrollment_owner_bound_configuration_preparation.md).
+30 November 2026. **All three preparation activity stages are COMPLETE.**
+The [operational consolidation report](../codex/reports/phase_19b_runtime_enrollment_owner_bound_configuration_operational_evidence_consolidation.md)
+records historical Stage 1 verification and supplied operator evidence for Stage 2 actual
+mapping/owner scope PASS, original candidate preservation and protected fragment verification.
+Stage 3 consolidates those outcomes without accessing private artifacts. The operator used
+the committed procedure at `ce0c8aa8bda0addbf30025181f3bf9982f412596`. The approved mapping
+session is closed; no continuing authorization or repeat execution is granted. The exact
+reviewed embedded program and invocation below are preserved as the historical procedure;
+any future use requires new bounded authorization and fresh provenance/age/change review.
+See also the [Stage 1 engineering report](../codex/reports/phase_19b_runtime_enrollment_owner_bound_configuration_preparation.md)
+and [Stage 1 task record](../codex/prompts/phase_19b_runtime_enrollment_owner_bound_configuration_preparation.md).
 Phase 19A COMPLETE; 19B ACTIVE; 19C NOT_STARTED; operational Gate A BLOCKED.
+
+```text
+RUNTIME_ENROLLMENT_PREPARATION: COMPLETE
+ACTUAL_ENROLLMENT_MAPPING: PASS
+ACTUAL_OWNER_SCOPE_PREPARED: YES
+PROTECTED_FRAGMENT_VERIFICATION: PASS
+PRODUCTION_ENROLLMENT_PERFORMED: NO
+SOURCE_APPROVAL_CREATED: NO
+PRODUCTION_MANIFEST_CREATED: NO
+PRODUCTION_RUNTIME_INITIALIZED: NO
+EXECUTION_AUTHORIZED: NO
+GATE_A_OPERATIONAL_CLOSURE: BLOCKED
+```
+
+The actual mapping, owner-scope and output status lines summarize operator-supplied terminal evidence,
+not independent private-file verification by Codex. The unsigned candidate is historical only;
+protected-reference custody remains operator-attested after prior-session checksum recovery.
+The 48-hour historical-age policy and 30-minute procedural session boundary applied only to
+that approved session; neither is a universal token TTL or continuing authorization.
 
 ## A. Prerequisites and provenance decision
 
@@ -438,9 +463,13 @@ unresolved export markers, existing output, incomplete publication, or a need fo
 authentication. Never automatically overwrite, remove evidence, reauthenticate or initialize
 runtime state. Reconciliation and a new authentication session each need their own authorization.
 
-Engineering Stage 1 is complete only in the accompanying report. Stage 2 actual protected
-mapping and Stage 3 operational outcome consolidation remain pending. Recommend next a
-separately authorized **local protected operator review and fragment-preparation session**,
-limited to sections A–C and sanitized evidence. Source selection/approval, full manifest,
-secure transfer operational acceptance, provider/financial/quota approvals, independent
-execution authority and deployed Azure acceptance remain separate later work.
+Engineering Stage 1, protected operator mapping Stage 2 and evidence consolidation Stage 3
+are complete within this preparation activity. The original candidate remains retained and
+the fragment is sensitive plaintext outside Git; no production enrollment or source approval
+follows. The [consolidation report](../codex/reports/phase_19b_runtime_enrollment_owner_bound_configuration_operational_evidence_consolidation.md)
+records reconciliation, custody and historical-freshness limits. Next recommended, requiring
+separate authorization, is **owner-bound source selection and SourceApproval preparation**
+under section D and Gate A. Establish real source rights/eligibility/approver decisions first;
+do not automatically populate an approval from owner identity. Complete manifest, transfer
+operational acceptance, provider/financial/quota approvals, independent execution authority and
+deployed Azure acceptance remain separate later work. Do not repeat the closed mapping session.

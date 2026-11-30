@@ -1,11 +1,18 @@
 # Phase 19 private VM foundation — offline operations
 
-30 November current preparation: use the [runtime enrollment/owner-scope guide](phase_19_runtime_enrollment_preparation.md)
-for the next separately authorized protected local mapping session. It creates only a private
-preparation fragment, never production enrollment or a complete manifest. Local bootstrap,
-secure-transfer engineering, A9 and CI portability are already complete. The candidate was
-not accessed in engineering; actual mapping and all operational approvals remain pending.
-The dated procedures below retain their original scope; Gate A remains BLOCKED.
+30 November current evidence: all three runtime enrollment/owner-bound preparation stages
+are COMPLETE. The [consolidation report](../codex/reports/phase_19b_runtime_enrollment_owner_bound_configuration_operational_evidence_consolidation.md)
+records supplied operator evidence for actual tuple/canonical owner mapping PASS, original
+606-byte candidate preservation and protected 607-byte fragment verification at 0600. The local
+session closed within its approved window; that authorization has ended. The
+[runtime enrollment guide](phase_19_runtime_enrollment_preparation.md) retains the exact reviewed
+program as a reference, with no authorization to repeat it. The fragment is preparation-only;
+production enrollment, SourceApproval, full manifest, initialization and execution remain NO.
+Next recommended is separately authorized owner-bound source selection/SourceApproval
+preparation within Gate A, before complete configuration and Gates B–E. Transfer engineering/A9
+are complete; operational transfer/provider/financial/quota/independent authority and deployed
+acceptance remain outstanding. Gate A BLOCKED; 19A COMPLETE; 19B ACTIVE; 19C NOT_STARTED.
+VM deallocation remains historical operator-reported posture; no fresh cloud query.
 
 Earlier operational evidence is reconciled in the [29 November bootstrap consolidation](#29-november-2026--local-bootstrap-complete-gate-a-still-blocked)
 and its linked report; conditional transfer procedures remain in the [27 November readiness addendum](#27-november-2026--operational-evidence-and-gate-a-readiness).
