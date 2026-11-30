@@ -22,7 +22,21 @@ Estudio PolyMind is a production-style AI engineering platform for **multi-LLM o
 
 The project is deliberately provider-neutral. Local development can use **Ollama**; external inference uses the existing **OpenAI-compatible adapter**, which can target services such as **Azure Foundry**, **OpenAI-style endpoints**, or a separately operated **vLLM** server.
 
-## Phase 19 status — 29 November 2026
+## Phase 19 status — 30 November 2026
+
+Offline [runtime enrollment and owner-scope preparation](docs/operations/phase_19_runtime_enrollment_preparation.md)
+is complete; the [report](docs/codex/reports/phase_19b_runtime_enrollment_owner_bound_configuration_preparation.md)
+records source contracts, synthetic verification and the protected future operator procedure.
+Existing runtime code is sufficient. Baseline `ba1ca57` and hosted CI run `46379073291`/job
+`141713530715` were independently verified. The next action is a separately authorized local
+operator provenance/freshness review and preparation-only fragment mapping. The expired-token
+candidate remains unsigned historical evidence; it was not accessed during engineering.
+No actual mapping, production enrollment, source approval, complete manifest or runtime
+initialization occurred. Secure-transfer engineering and local A9 are complete; operational
+transfer, source/privacy/session, provider/financial/quota and independent execution approvals
+remain pending. Execution NO; operational Gate A BLOCKED; 19A COMPLETE; 19B ACTIVE; 19C NOT_STARTED.
+
+### Historical Phase 19 status — 29 November 2026
 
 Phase 19A COMPLETE; Phase 19B ACTIVE; Phase 19C NOT_STARTED. **Operational Gate A remains
 BLOCKED.** The [Local Identity Bootstrap operational report](docs/codex/reports/phase_19b_local_identity_bootstrap_operational_evidence_consolidation.md)

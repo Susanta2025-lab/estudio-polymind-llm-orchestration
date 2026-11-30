@@ -1,6 +1,13 @@
 # Phase 19 private VM foundation — offline operations
 
-Current evidence is reconciled in the [29 November bootstrap consolidation](#29-november-2026--local-bootstrap-complete-gate-a-still-blocked)
+30 November current preparation: use the [runtime enrollment/owner-scope guide](phase_19_runtime_enrollment_preparation.md)
+for the next separately authorized protected local mapping session. It creates only a private
+preparation fragment, never production enrollment or a complete manifest. Local bootstrap,
+secure-transfer engineering, A9 and CI portability are already complete. The candidate was
+not accessed in engineering; actual mapping and all operational approvals remain pending.
+The dated procedures below retain their original scope; Gate A remains BLOCKED.
+
+Earlier operational evidence is reconciled in the [29 November bootstrap consolidation](#29-november-2026--local-bootstrap-complete-gate-a-still-blocked)
 and its linked report; conditional transfer procedures remain in the [27 November readiness addendum](#27-november-2026--operational-evidence-and-gate-a-readiness).
 For the implemented offline receiver and future transfer procedure, use the
 [secure credential transfer guide](phase_19_secure_credential_transfer.md). It supersedes the
