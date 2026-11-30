@@ -1,0 +1,22 @@
+Fictional aqueous adsorption study: Lumen beads and Solute Q
+
+Status
+This original study, material, solute and all data are fictional. This is a proposed synthetic engineering source, not published research or an operationally approved document. No human participants, personal information or confidential results are represented.
+
+Objective
+The objective was to compare the apparent uptake of hypothetical Solute Q from water by hypothetical Lumen beads at two adsorbent masses and two contact times. The observations illustrate a mass balance, not a validated treatment process.
+
+Conditions
+Each independent fictional batch began at C0 = 20.0 mg/L in V = 0.100 L of solution. Temperature was 25 C and pH was 7.0. Condition A used m = 0.050 g of dry beads; condition B used m = 0.100 g. Contact times were 30 and 60 minutes. A separate no-bead control at 60 minutes retained 20.0 mg/L. Concentrations were hypothetical dissolved measurements after bead separation. Solution volume was assumed constant; sampling losses and solute degradation were assumed absent.
+
+Observations
+For A at 30 minutes, residual concentration Ct was 12.0 mg/L. The removed mass was 0.80 mg, apparent capacity qt was 16.0 mg/g and removal was 40.0 percent.
+For A at 60 minutes, Ct was 8.0 mg/L. The removed mass was 1.20 mg, qt was 24.0 mg/g and removal was 60.0 percent.
+For B at 30 minutes, Ct was 8.0 mg/L. The removed mass was 1.20 mg, qt was 12.0 mg/g and removal was 60.0 percent.
+For B at 60 minutes, Ct was 4.0 mg/L. The removed mass was 1.60 mg, qt was 16.0 mg/g and removal was 80.0 percent.
+
+Calculations and comparison
+Removed mass = (C0 - Ct) V, qt = (C0 - Ct) V / m, and removal percent = 100 (C0 - Ct) / C0. With concentration in mg/L, volume in L and bead mass in g, qt has units mg/g. Initial solute mass was 2.00 mg per batch. At 60 minutes, doubling bead mass increased removal by 20.0 percentage points but reduced capacity per gram from 24.0 to 16.0 mg/g. Increasing time from 30 to 60 minutes increased removal by 20.0 percentage points at either mass.
+
+Limitations and conclusion
+Only one fictional observation was supplied for each condition, without replicates or uncertainty estimates. Equilibrium, adsorption mechanism, regeneration, real-water performance and safety were not established. No isotherm or kinetic model was fitted. Within these assumptions, B at 60 minutes gave the greatest removal, while A at 60 minutes gave the greatest apparent uptake per gram. These data support only that bounded comparison.

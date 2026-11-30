@@ -24,6 +24,18 @@ The project is deliberately provider-neutral. Local development can use **Ollama
 
 ## Phase 19 status — 30 November 2026
 
+Owner-bound source selection and SourceApproval **Stage 1 engineering preparation is complete**.
+The [report](docs/codex/reports/phase_19b_owner_bound_source_selection_and_source_approval_preparation.md)
+records the proposed fictional study, exact bytes, synthetic eligibility/contract tests and
+separate semantic worksheet. The [protected operator guide](docs/operations/phase_19_owner_bound_source_approval_preparation.md)
+prepares a subsequent separately authorized local review. Actual source selection, rights,
+provider-processing approval and SourceApproval issuance remain unperformed. No private identity
+artifact was accessed, no production code changed and no transmission/execution is authorized.
+Stage 2 PENDING_OPERATOR; Stage 3 PENDING; Gate A BLOCKED; 19B ACTIVE; 19C NOT_STARTED.
+VM deallocation remains historical operator-reported posture without a new query.
+
+### Historical enrollment consolidation status — 30 November 2026
+
 **Runtime enrollment and owner-bound configuration preparation is COMPLETE across all three
 activity stages.** The [operational evidence report](docs/codex/reports/phase_19b_runtime_enrollment_owner_bound_configuration_operational_evidence_consolidation.md)
 consolidates historical engineering preparation, supplied operator evidence of successful actual
