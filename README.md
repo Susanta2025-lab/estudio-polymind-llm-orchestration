@@ -22,7 +22,26 @@ Estudio PolyMind is a production-style AI engineering platform for **multi-LLM o
 
 The project is deliberately provider-neutral. Local development can use **Ollama**; external inference uses the existing **OpenAI-compatible adapter**, which can target services such as **Azure Foundry**, **OpenAI-style endpoints**, or a separately operated **vLLM** server.
 
-## Phase 19 status — 30 November 2026
+## Phase 19 status — 3 December 2026
+
+**Phase 19A COMPLETE; Phase 19B ACTIVE; WP1 COMPLETE; WP2 COMPLETE;
+WP3 PREPARED — AUTHORIZATION REQUIRED; WP4–WP6 PENDING;
+Operational Gate A BLOCKED; Phase 19C NOT_STARTED.**
+
+The operator-reported [actual WP2 execution closure](docs/codex/reports/phase_19b_wp2_actual_execution_closure.md)
+records successful continuity validation, owner-bound planning, Decision L acceptance and
+financial publication, disabled runtime/manifest/public trust/revocation preparation,
+acceptance of all three credential descriptors, and integrated closure with protected
+package readback. This is actual offline preparation evidence, distinct from earlier
+synthetic engineering tests; Codex did not inspect private artifacts. Accepted prospective
+allocation is EUR 0.955, leaving EUR 4.045 under the same EUR 5 aggregate authority.
+Estimates are not invoices or paid-inference authorization. The receipt reports zero
+management queries, Azure resource changes and real provider requests, with no production
+authority initialization or deployment acceptance. Next is separately authorized WP3;
+the [current roadmap](docs/evaluation/phase_19_implementation_plan.md) retains the deployment,
+live-validation, paid-execution and recovery dependencies. Earlier dated entries are historical.
+
+### Historical source preparation status — 30 November 2026
 
 Owner-bound source selection and SourceApproval **Stage 1 engineering preparation is complete**.
 The [report](docs/codex/reports/phase_19b_owner_bound_source_selection_and_source_approval_preparation.md)
@@ -1102,13 +1121,12 @@ Focus areas:
 
 **Status:** Active development — production-style portfolio platform
 
-**Current milestone:** Phase 19B ACTIVE / WITH_CONDITIONS — local bootstrap and all three
-runtime enrollment/owner-bound preparation stages complete; actual protected mapping PASS
-on supplied operator evidence. Gate A BLOCKED. Review remaining owner-bound source/privacy/
-session, provider/finance/quota, secure-transfer acceptance and independent execution inputs.
-Production enrollment and runtime initialization remain unperformed. VM historically reported
-deallocated; Phase 19A COMPLETE; Phase 19C NOT_STARTED. See the
-[30 November operational evidence report](docs/codex/reports/phase_19b_runtime_enrollment_owner_bound_configuration_operational_evidence_consolidation.md).
+**Current milestone:** Phase 19B ACTIVE — WP1 COMPLETE; consolidated offline WP2 COMPLETE
+on operator-reported actual execution evidence. WP3 PREPARED — AUTHORIZATION REQUIRED;
+WP4–WP6 PENDING; Operational Gate A BLOCKED. Production authorities remain uninitialized,
+deployment unaccepted and paid inference unauthorized. VM deallocation remains historical
+operator-reported posture without a new query; Phase 19A COMPLETE; Phase 19C NOT_STARTED.
+See the [WP2 execution closure report](docs/codex/reports/phase_19b_wp2_actual_execution_closure.md).
 
 **Retained Phase 18 milestone:** `PHASE_18_ENGINEERING_COMPLETE_LOCAL_SCOPE` and
 `PHASE_18_3_DOCUMENTATION_PASS`; operator administrative acceptance pending.

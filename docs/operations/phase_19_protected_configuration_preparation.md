@@ -1,5 +1,236 @@
 # Phase 19B WP2 — protected configuration assembly and custodian handoff
 
+## Consolidated handoff — 2 December 2026
+
+The accepted simplified roadmap uses **one primary offline entry point**:
+
+```bash
+python -I -B scripts/phase19_wp2_prepare.py --review
+python -I -B scripts/phase19_wp2_prepare.py
+```
+
+These commands are a future operator handoff, **not authorization to run actual inputs**.
+First review the [implementation report](../codex/reports/phase_19b_wp2_consolidated_offline_preparation.md)
+and obtain separate explicit authorization for the exact input/output allowlist, current
+quiescent obligations, custodians, encryption and publication. Use a private non-root Linux
+TTY, no recording/tracing, outside Git, `/mnt` and shared temporary directories. The project
+Python/dependencies, libseccomp, trusted GPG/OpenSSL and native Python 3.11+ must already
+exist. On the existing project Python 3.10, native TOML validation uses the installed OS
+`/usr/bin/python3` (3.11+), resolved and checked through the unchanged receiver. No install,
+application startup, lock, authority, account query or provider readiness probe is involved.
+
+Compare `--review` with the independently reviewed code identity in the report; do not
+approve the command's own output as its independent reference. The command pins exact
+reviewed procedure bytes and baseline `cc17bd846dc2d3b31a4d0842e36a1cf620b1cc2c`.
+Only the named engineering change set is allowed; staged, unrelated or changed unreviewed
+code is rejected. After a later commit, obtain a reviewed baseline update rather than
+substituting any current HEAD. Kernel network denial precedes all application imports and
+private reads and is inherited by GPG/native Python children.
+
+Use the existing private editor to assemble **one input mapping**, mode 0600 under an
+operator-owned 0700 directory. It contains paths/accepted references and policy inputs,
+never passwords, secret values or signing keys. Every path below is required; replace the
+illustrative placeholders locally. The separately reviewed mapping SHA-256 is requested
+once, with its path, in the hidden terminal. It is an input specification, not a new
+integrity register. Keep existing source/fragment/public-key references and artifact custody.
+
+Prepare the mapping in the existing private editor using the following records. Reuse an
+already prepared mapping; change only the missing fields or the coordinator credential
+entries described below. Do not rediscover paths, bootstrap identity, reissue SourceApproval,
+rehash the historical marker inventory or regenerate credentials to fill placeholders.
+
+| Mapping fields | Existing input to reuse / genuinely missing input to supply |
+|---|---|
+| `source_package`, `source_register` | Completed WP2.1 two-file package and its separately retained reference. No new source or approval. |
+| `fragment`, `fragment_register`, `accepted_enrollment` | Completed enrollment fragment and accepted continuity reference. Copy the existing `enrollment` array (issuer, tenant, subject) after matching that reference; reuse the previously accepted tuple, not a new token/login or canonical-owner reconstruction. |
+| `history`, `management` | The three already diagnosed authoritative paths, original retained `management.json` and approved subscription. Keep interrupted workspaces intact; no recovery rerun or management acquisition. |
+| `trust.file`, `trust.reference`, `trust.public_der_sha256`, `trust.replay_directory` | Existing public trust and independently retained WP1 public-key reference. Use the accepted **public DER** fingerprint, not the PEM-file hash or a fresh self-reference. Copy the unchanged replay-directory metadata from the accepted trust record; do not open its markers or signer private key. |
+| `revocations` | Reuse the custodian's accepted UUID inventory/reference if available. If absent or no longer authoritative, the **missing input is a current completeness/no-known-compromise finding, named custodian and genuine acceptance reference**. Do not infer `[]` from empty inspected paths; do not create a new revocation framework/register. |
+| Credential `metadata` (producer/single-custodian mode only) | Reuse approved plaintext hashes and native revision/TLS public material from existing artifact custody/descriptors. The small JSON wrapper may still need creating once; its exact schema is below. If a trusted digest is genuinely missing, the authorized producer obtains and independently accepts it once. Do not invent it or change the cookie/key/ciphertext. Coordinator-only mappings need no metadata. |
+| `finance.source_reference`, `history_reference`, change/exclusivity findings | Reuse retained provider-pricing and continuity/consumer decisions. Supply only the actual current change review/exclusive-use finding; no invoice-rate search. |
+| `finance.current_period_exposure`, `other_allocations` | Use the latest accepted exposure/coordination records and conservative known bounds for all consumers. Historical passing diagnostics and an empty billing response do **not** establish current exposure. If no bounded figure is established, that financial-custodian input is genuinely missing; do not guess zero. The driver reads current ledger expenditure and checks it against the declaration **before Decision L**. |
+| `known_history_reserve`, `uncertain_exposure` | The proposed EUR 0.10 historical reserve covers the retained historical total/difference only if actual history still fits. The driver adds it to `other_allocations`; do not include it there a second time. Do not count this proposal's EUR 0.50 as another allocation. Unknown execution/unbounded exposure still stops preparation. |
+| Outputs, `settings_overrides` | Choose new disjoint private output locations. `{}` reuses accepted inert Settings defaults; do not reconstruct every unchanged field. Actual effective configuration/manifest will be available for review. |
+
+All actual values stay in the private operator environment. Obtain independent review of
+the completed mapping and retain its accepted SHA-256 using the existing approval custody.
+File permissions remain 0600 under operator-owned 0700 directories; no actual input is
+prepared or inspected by Codex.
+
+```json
+{
+  "version": "phase19-wp2-inputs/1",
+  "output": "/PRIVATE/new-wp2-output",
+  "financial_reference_output": "/PRIVATE/new-financial-reference",
+  "source_package": "/PRIVATE/existing-wp21-source-package",
+  "fragment": "/PRIVATE/existing-fragment.json",
+  "source_register": "/PRIVATE/existing-wp21-reference",
+  "fragment_register": "/PRIVATE/existing-fragment-reference",
+  "accepted_enrollment": ["ACCEPTED_ISSUER", "ACCEPTED_TENANT", "ACCEPTED_SUBJECT"],
+  "history": {
+    "security": "/PRIVATE/existing/security.sqlite",
+    "governance": "/PRIVATE/existing/governance.sqlite",
+    "admission": "/PRIVATE/existing/admission.sqlite"
+  },
+  "management": {"file": "/PRIVATE/retained/management.json", "subscription": "ACCEPTED_SUBSCRIPTION_UUID"},
+  "trust": {
+    "file": "/PRIVATE/existing-public-trust.json",
+    "reference": "/PRIVATE/existing-independent-public-reference",
+    "public_der_sha256": "EXISTING_ACCEPTED_DER_SHA256",
+    "replay_directory": "EXACT_EXISTING_REPLAY_DIRECTORY_METADATA"
+  },
+  "revocations": {
+    "file": "/PRIVATE/custodian-revoked.json", "accepted": [],
+    "complete": true, "no_known_compromise": true,
+    "custodian": "ACTUAL_CUSTODIAN", "acceptance_reference": "ACTUAL_REVIEW_REFERENCE"
+  },
+  "settings_overrides": {},
+  "finance": {
+    "source_url": "https://techcommunity.microsoft.com/blog/azure-ai-foundry-blog/introducing-openai%E2%80%99s-gpt-5-4-mini-and-gpt-5-4-nano-for-low-latency-ai/4500569",
+    "source_reference": "ACTUAL_RETAINED_QUOTE_REFERENCE", "known_material_change": false,
+    "deployment_and_quota_unchanged": true,
+    "exclusive_use_confirmed": true, "history_reference": "ACTUAL_CONTINUITY_REFERENCE",
+    "current_period_exposure": "ENTER_ACTUAL_CONSERVATIVE_VALUE",
+    "other_allocations": "ENTER_ACTUAL_CONSERVATIVE_VALUE",
+    "uncertain_exposure": "0", "known_history_reserve": "0.10"
+  },
+  "credential_custody": "single_authorized_custodian",
+  "credentials": {
+    "provider": {"metadata": "/PRIVATE/provider-metadata.json", "plaintext": "/PRIVATE/approved-provider-source", "output": "/PRIVATE/provider-handoff"},
+    "streamlit": {"metadata": "/PRIVATE/streamlit-metadata.json", "ciphertext": "/PRIVATE/original-native.gpg", "output": "/PRIVATE/streamlit-handoff"},
+    "tls-pair": {"metadata": "/PRIVATE/tls-metadata.json", "plaintext": "/PRIVATE/approved-tls-envelope", "output": "/PRIVATE/tls-handoff"}
+  }
+}
+```
+
+All outputs must be separate, disjoint private directories outside every input domain.
+Do not put real historical databases or the enrollment fragment into deployment outputs.
+The two existing source/fragment references may name the same file. For `revocations`,
+`accepted=[]`/completeness/no-known-compromise are examples only: supply the authoritative
+inventory and genuine custodian finding; unknown revocation status stops preparation.
+`uncertain_exposure=0` is permissible only after unknown execution/missing usage/active
+obligations are excluded. Explicit cross-domain exposure/exclusivity remains required.
+The EUR 0.10 historical reserve is a proposal, increased if actual history requires it;
+the recorded cost difference remains unresolved. No value above is financial acceptance.
+`deployment_and_quota_unchanged` requires genuine custodian change review of retained
+target/allocation evidence, not an age-based assertion of unused capacity. A known change
+or uncertain change history stops this offline lane; it never broadens into management
+acquisition. Headroom and the seven-call production forecast are in the private Decision L
+proposal before any acceptance is requested.
+
+For each producer/single-custodian credential, metadata wraps existing trusted plaintext provenance as JSON
+`{"plaintext_sha256":"ACCEPTED_SHA256","extra":{...}}`. `extra` is exactly `{}` for
+provider, `{"revision":"original"}` or `{"revision":"renewed"}` for Streamlit, and exactly
+`certificate_sha256`, `ca_pem`, `crl_pem` for TLS, under the unchanged receiver contract.
+Use **either** an existing `ciphertext` path **or** an explicitly authorized `plaintext`
+source. Original native OIDC must reuse the original ciphertext/516-byte plaintext and
+474-byte ciphertext contract; never renew merely to fit preparation. Approved provider/TLS
+plaintext already in custodian custody is read only in that artifact's scope, encrypted
+with GPG AES-256, decrypted in memory and validated. Nothing writes decoded plaintext;
+encrypted inputs are never overwritten, and passphrases use `/dev/tty`, never argv/env.
+An artifact's output contains its descriptor, candidate review and isolated GPG home; new
+encryption also produces `ciphertext.gpg`. Retain partials; GPG agents are stopped after use.
+
+If custodians differ, each producer uses the same entry point with `--artifact provider`,
+`--artifact streamlit` or `--artifact tls-pair` and a minimal mapping containing only
+`version` and that artifact's producer entry under `credentials`. Producer entries still
+need `metadata` and either their existing ciphertext or approved plaintext source.
+
+For the **coordinator**, replace only `credential_custody` and `credentials` in the full
+mapping with this exact minimal shape; all other coordinator fields remain as above:
+
+```json
+{
+  "credential_custody": "separate_custodians",
+  "credentials": {
+    "provider": {
+      "output": "/PRIVATE/provider-handoff",
+      "ciphertext": "/PRIVATE/approved-ciphertexts/provider.gpg",
+      "accepted_descriptor_sha256": "INDEPENDENTLY_ACCEPTED_FINAL_PROVIDER_DESCRIPTOR_SHA256"
+    },
+    "streamlit": {
+      "output": "/PRIVATE/streamlit-handoff",
+      "ciphertext": "/PRIVATE/approved-ciphertexts/original-native.gpg",
+      "accepted_descriptor_sha256": "INDEPENDENTLY_ACCEPTED_FINAL_STREAMLIT_DESCRIPTOR_SHA256"
+    },
+    "tls-pair": {
+      "output": "/PRIVATE/tls-handoff",
+      "ciphertext": "/PRIVATE/approved-ciphertexts/tls-pair.gpg",
+      "accepted_descriptor_sha256": "INDEPENDENTLY_ACCEPTED_FINAL_TLS_DESCRIPTOR_SHA256"
+    }
+  }
+}
+```
+
+`output/descriptor.json` must already be independently accepted and available through the
+existing authorized custody handoff. Its hash is the **final descriptor's** SHA-256,
+including the genuine `approval_reference`, not the ciphertext hash or `review-TYPE.json`
+candidate hash. Reuse that accepted fingerprint; no additional integrity register is needed.
+The coordinator requires neither `metadata` nor `plaintext` and decrypts no producer secret.
+
+An explicit `ciphertext` path is mandatory and must lie **outside every output directory**,
+including its own artifact output. A generated `output/ciphertext.gpg` cannot be used there
+directly. Keep it intact and use the existing authorized custody process to copy its exact
+approved encrypted bytes to a separate private input directory such as
+`/PRIVATE/approved-ciphertexts`. Preserve 0600/single-link files, 0700 parents and accepted
+digests; do not hard-link, move/delete the original or re-encrypt it. Existing original
+ciphertext already in an external approved location needs no extra copy. Omitting ciphertext
+or substituting a plaintext path stops mapping validation; path isolation is unchanged.
+
+The ordered checkpoints in the **same 90-minute bounded session** are: current read-only
+continuity/obligations; one owner-bound plan; **Decision L**; runtime/public trust review;
+three artifact-specific independent acceptances; integrated closure. Review files are
+private candidates named `review-DECISION_L.json`, `review-RUNTIME_TRUST.json`, each
+artifact's `review-TYPE.json`, and `review-CLOSURE.json`. At each checkpoint the responsible
+reviewer supplies its exact independently accepted SHA-256 and genuine reference, followed
+by explicit `ACCEPT AND PUBLISH LABEL`. Do not copy the candidate's hash without review.
+The implementation never approves on silence or generates an approval reference.
+Before Decision L, the private proposal includes the complete deterministic financial
+bounds, including `local_current_period_settled` versus `declared_current_period_exposure`.
+Underdeclared exposure fails before an acceptance prompt. Publication repeats the same
+checks for changes/expiry; it does not skip genuine failures discovered later.
+
+While the RUNTIME_TRUST prompt is waiting, open `output/review-RUNTIME_TRUST.json` in the
+existing private editor. `runtime_candidates["configuration.json"]` and
+`runtime_candidates["manifest.json"]` contain the **complete actual candidate values**, alongside
+their `runtime` fingerprints. Review those values, disabled execution/empty approvals/Chat
+and cross-bindings before supplying the independently accepted review digest/reference and
+`ACCEPT AND PUBLISH RUNTIME_TRUST`. No runtime files are published before that acceptance;
+the values are private 0600 candidate data and are never printed to the terminal.
+
+Decision L proposes USD 0.75/4.50 per million uncached input/output tokens, assumed
+EUR 1.10/USD and 25% price uncertainty, giving EUR 1.03125/6.1875 per million. Seven-call
+capacity is **EUR 0.30916875**, five intended calls **EUR 0.22089375**. Both owner and tenant
+receive the same proposed **EUR 0.50** cap (not additive), with **EUR 0.19083125** model
+headroom. Proposed 23% tax allowance EUR 0.115 plus network EUR 0.10 gives EUR 0.715;
+infrastructure is excluded and needs A1 authority. Known history reserve, other allocations
+and current exposure are also counted under the same EUR 5; no second allowance. The
+catalog/settlements are labelled prospective estimates, valid at most seven days with
+explicit change/stop conditions. This option supersedes unconditional invoice/December FX
+proof in the historical financial procedure; the invoice-evidence option remains supported.
+
+The output contains the existing eight-file financial package, the two-file runtime and
+public-verification sets, object-only plan, pinned Compose inputs/copy and `closure.json`
+referencing genuine acceptances. The financial publisher retains its existing separate
+reference/readback; there is no additional integrity register. Effective Settings include
+accepted inert defaults materialized once, while security/provider/path/profile/resource
+values are reviewed together. Initial execution is false, approvals empty and Chat null.
+
+On a later non-destructive failure, stop and inspect the fixed sanitized stage/next-check
+hint. After renewed explicit authorization, rerun the same command/mapping/output: completed
+plan objects and exact published sets are verified/reused without replacement. Any pending,
+two-link, changed-input, incomplete or mismatching set remains preserved and requires
+private reconciliation; the command never cleans up and retries. No blanket management
+observation expiry applies; recorded acquisition times stay historical. Current obligations
+and the final paid-use currency checks cannot be replaced by old management observations.
+
+Allow **45–75 minutes active operator/reviewer effort**, within a 90-minute maximum;
+slow independent review is a reason to stop and resume, not auto-extend. Typical launches:
+3 (review, private mapping edit, primary command); separate custodians/metadata preparation
+usually 6–9, excluding reviewers' editor actions and a genuine failure/reconciliation.
+Output acceptance is offline preparation only. WP3 activation/provisioning and all paid
+permissions/source/model-spend approvals remain separately authorized future actions.
+
 30 November 2026. **Preparation only; actual-record actions below are PENDING_OPERATOR.**
 [Stage 1 evidence](../codex/reports/phase_19b_wp2_stage_1_protected_configuration_preparation.md).
 This supplements, without replacing, the existing [source procedure](phase_19_owner_bound_source_approval_preparation.md)

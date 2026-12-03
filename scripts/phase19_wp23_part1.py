@@ -26,7 +26,7 @@ from uuid import UUID
 import warnings
 
 ROOT = Path(__file__).resolve().parents[1]
-HEAD = '625d8a4cf9c26614bffdb2bcdeb3242a40dba3e3'
+HEAD = 'cc17bd846dc2d3b31a4d0842e36a1cf620b1cc2c'
 ACCOUNT = 'epolymind-foundry-dev-susanta'
 MODEL = 'epolymind-gpt-54-mini'
 CONFIRMATION = 'AUTHORIZE WP2.3 PART 1 READ ONLY AND OBJECT REHEARSAL'
@@ -131,14 +131,18 @@ def load_procedures():
 def baseline():
     def git(*args):
         return subprocess.run(['git',*args],cwd=ROOT,check=True,stdout=subprocess.PIPE,
-                              stderr=subprocess.DEVNULL,timeout=10).stdout.decode().strip()
+                              stderr=subprocess.DEVNULL,timeout=10).stdout.decode().rstrip('\n')
     require(git('branch','--show-current') == 'master' and git('rev-parse','HEAD') == HEAD
             and git('diff','--cached','--name-only') == '')
-    allowed = {'docs/codex/prompts/phase_19b_wp2_stage_1_wp2_3_consolidated_financial_preparation.md',
-        'docs/codex/reports/phase_19b_wp2_stage_1_wp2_3_consolidated_financial_preparation.md',
-        'docs/operations/phase_19_financial_preparation.md','tests/unit/test_phase19_financial_preparation.py',
-        'scripts/phase19_wp23_part1.py'}
-    require(all(line[:3] == '?? ' and line[3:] in allowed
+    # WP2.3 engineering is committed now. Only this explicitly reviewed change set
+    # may differ; the consolidated command additionally pins its exact code bytes.
+    allowed = {'docs/codex/prompts/phase_19b_wp2_consolidated_offline_preparation.md',
+        'docs/codex/reports/phase_19b_wp2_consolidated_offline_preparation.md',
+        'docs/operations/phase_19_financial_preparation.md',
+        'docs/operations/phase_19_protected_configuration_preparation.md',
+        'scripts/phase19_wp23_part1.py','scripts/phase19_wp2_prepare.py',
+        'tests/unit/test_phase19_wp2_prepare.py'}
+    require(all(line[:3] in {'?? ',' M '} and line[3:] in allowed
                 for line in git('status','--porcelain','--untracked-files=all').splitlines()))
 
 

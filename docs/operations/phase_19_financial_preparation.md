@@ -1,5 +1,14 @@
 # Phase 19B WP2.3 consolidated operator handoff
 
+2 December consolidated WP2 entry point: use the [current integrated handoff](phase_19_protected_configuration_preparation.md#consolidated-handoff--2-december-2026).
+It reuses the callable functions below with retained management observations and current
+read-only obligations; it does not invoke original Part 1 acquisition/recovery/diagnostics.
+The new explicitly labelled prospective-budget branch supersedes unconditional invoice-rate
+applicability as a preparation prerequisite. Legacy invoice-backed callers still require
+their original applicability flag. A prospective caller must omit that flag and provide
+`pricing_basis`; it never pretends that an estimated EUR price is an invoice tariff.
+Actual Decision L, publications and operator execution remain pending/unapproved.
+
 2 December 2026. **The latest authorized offline recovery passed authorization, retained
 evidence and source continuity, then stopped at HISTORY_INSPECTION (operator reported).
 Actual diagnostics confirmed the admission extraction defect; literal-preserving extraction
@@ -674,9 +683,10 @@ def digest(data):
     return sha256(data).hexdigest()
 
 
-def timer(start, deadline, *, utc_clock, monotonic_clock):
+def timer(start, deadline, *, utc_clock, monotonic_clock, max_seconds=1800):
     require(start.tzinfo is not None and deadline.tzinfo is not None
-            and 0 < (deadline-start).total_seconds() <= 1800)
+            and 0 < max_seconds <= 5400
+            and 0 < (deadline-start).total_seconds() <= max_seconds)
     entered = utc_clock()
     require(start <= entered < deadline)
     origin, allowance = monotonic_clock(), (deadline-entered).total_seconds()
@@ -785,7 +795,7 @@ def inspect_history(paths, *, authorized, quiescent, check):
 
 def reconstruct(source_procedure, *, source, approval_raw, fragment_raw, enrollment,
                 fragment_reference, package_references, managed_raw, planning_raw,
-                objects, extracted_at, now, authorized, check):
+                objects, extracted_at, now, authorized, check, reuse=False):
     require(authorized is True)
     check()
     require(digest(fragment_raw) == fragment_reference
@@ -830,7 +840,9 @@ def reconstruct(source_procedure, *, source, approval_raw, fragment_raw, enrollm
     bound = inference.profile(planning)
     check()
     with directory(objects) as parent:
-        require(not os.listdir(parent))
+        previous = set(os.listdir(parent))
+        require(not previous or reuse is True)
+        require(all(not name.startswith('.') for name in previous))
     store = LocalObjectStore(objects)  # Only immutable objects, no authority constructors.
     artifact, extraction = intake(source, approval, scope, store, PilotPolicy(), now=extracted_at)
     plan = build_plan(artifact, extraction, bound)
@@ -855,6 +867,9 @@ def reconstruct(source_procedure, *, source, approval_raw, fragment_raw, enrollm
     # Changed source/plan shape requires a new calculation/review, not copied evidence.
     for name in os.listdir(objects):
         read_private(Path(objects)/name, limit=262144)
+    # Reuse only the exact immutable object set produced from identical inputs/time.
+    # LocalObjectStore verifies idempotent bytes; it never replaces existing objects.
+    require(not previous or set(os.listdir(objects)) == previous)
     check()
     return {'scope':scope.model_dump(mode='json'), 'document_id':str(approval.document_id),
             'reference':plan_ref.model_dump(mode='json'), 'stages':stages,
@@ -887,21 +902,53 @@ def capacity_forecast(policy, catalog, scope, rows, calls, *, now):
                     SimpleNamespace(scope=scope), calls, now=now)
 
 
-def candidate(source_procedure, *, catalog_raw, quota_raw, admission_raw, provider_key,
-              history, enrollment, plan, decision_raw, chat_capability_raw, now, check):
+def validate_pricing_basis(catalog, decision, now):
+    from urllib.parse import urlsplit
+    basis = decision.get('pricing_basis')
+    if basis is None:
+        require(decision.get('pricing_applicable') is True and bool(decision.get('tariff_reference')))
+        return
+    require(type(basis) is dict and basis['mode'] == 'conservative_prospective_estimate'
+            and (decision.get('pricing_applicable') is None or decision.get('pricing_applicable') is False)
+            and not decision.get('tariff_reference')
+            and basis['currency'] == 'USD' and basis['price_unit'] == 1000000
+            and basis['model'] == 'gpt-5.4-mini' and basis['category'] == 'GlobalStandard'
+            and bool(basis['source_url']) and bool(basis['source_reference'])
+            and bool(basis['conversion_justification']) and bool(basis['change_conditions'])
+            and basis['known_material_change'] is False
+            and basis['settlement_label'] == 'PROSPECTIVE_ESTIMATE_NOT_INVOICE')
+    source_url = urlsplit(basis['source_url'])
+    require(source_url.scheme == 'https' and source_url.hostname in
+            {'azure.microsoft.com','learn.microsoft.com','techcommunity.microsoft.com'}
+            and not source_url.username and not source_url.password and not source_url.fragment)
+    effective = datetime.fromisoformat(basis['valid_from'])
+    expiry = datetime.fromisoformat(basis['valid_until'])
+    require(effective.tzinfo is not None and expiry.tzinfo is not None
+            and effective <= now < expiry and (expiry-effective).total_seconds() <= 604800)
+    conversion, allowance = money(basis['eur_per_usd']), money(basis['uncertainty_fraction'])
+    require(conversion >= 1 and Decimal('0.25') <= allowance <= 1
+            and money(basis['usd_input']) >= Decimal('0.75')
+            and money(basis['usd_output']) >= Decimal('4.50'))
+    price = catalog.price('openai_compatible', MODEL)
+    with localcontext() as ctx:
+        ctx.prec = 60
+        require(price.price_unit == basis['price_unit'] and
+                all(actual == money(basis[key])*conversion*(1+allowance) and actual > 0
+                    for actual,key in ((price.input_price,'usd_input'),(price.output_price,'usd_output'))))
+
+
+def financial_checks(source_procedure, *, catalog_raw, catalog, policy, admission, chat,
+                     provider_key, history, enrollment, plan, decision, now, check):
+    # Shared deterministic checks: a draft price-only port can be validated before
+    # Decision L without constructing an approved catalog or publishing anything.
     check()
     require(now.tzinfo is not None and now.utcoffset() is not None)
     now = now.astimezone(timezone.utc)
     parse = source_procedure.record
-    catalog = PricingCatalog.model_validate(parse(catalog_raw))
-    policy = QuotaPolicy.model_validate(parse(quota_raw))
-    admission = AdmissionPolicy.model_validate(parse(admission_raw))
-    chat = CapabilityProfile.model_validate(parse(chat_capability_raw))
-    decision = parse(decision_raw)
     scope = Scope.model_validate(plan['scope'])
+    validate_pricing_basis(catalog, decision, now)
     require(decision['purpose'] == 'preparation_only_not_A4'
             and decision['period'] == now.strftime('%Y-%m')
-            and decision['pricing_applicable'] is True and bool(decision['tariff_reference'])
             and decision['catalog_sha256'] == digest(catalog_raw)
             and catalog.currency == 'EUR' and catalog.effective_date <= now.date().isoformat()
             and policy.evaluation is None and policy.select(scope)[1:] == (policy.owner,policy.tenant)
@@ -984,9 +1031,26 @@ def candidate(source_procedure, *, catalog_raw, quota_raw, admission_raw, provid
             'model_margin':str(min(Decimal(owner_headroom['monthly_eur_remaining']),
                                    Decimal(tenant_headroom['monthly_eur_remaining']))-capacity),
             'effective_owner_headroom':owner_headroom,'effective_tenant_headroom':tenant_headroom,
+            'local_current_period_settled':str(local_spent),'declared_current_period_exposure':str(spent),
             'aggregate_unallocated':str(5-spent-other-allocation),'total_ceiling':str(total),
             'scheduled_seconds':{'managed':182,'intended':304,'capacity':426},
             'end_to_end_window':'PENDING_WP4_WP5','forecast':result}
+    check()
+    return continuity, bounds
+
+
+def candidate(source_procedure, *, catalog_raw, quota_raw, admission_raw, provider_key,
+              history, enrollment, plan, decision_raw, chat_capability_raw, now, check):
+    check()
+    parse = source_procedure.record
+    catalog = PricingCatalog.model_validate(parse(catalog_raw))
+    policy = QuotaPolicy.model_validate(parse(quota_raw))
+    admission = AdmissionPolicy.model_validate(parse(admission_raw))
+    chat = CapabilityProfile.model_validate(parse(chat_capability_raw))
+    decision = parse(decision_raw)
+    continuity, bounds = financial_checks(source_procedure, catalog_raw=catalog_raw,
+        catalog=catalog, policy=policy, admission=admission, chat=chat, provider_key=provider_key,
+        history=history, enrollment=enrollment, plan=plan, decision=decision, now=now, check=check)
     payloads = {'pricing.json':encoded(catalog),'quota.json':encoded(policy),
         'admission.json':encoded(admission),'binding.json':encoded({'provider_key':provider_key,
         'admission_sha256':digest(admission.model_dump_json().encode()),'scope':plan['scope']}),

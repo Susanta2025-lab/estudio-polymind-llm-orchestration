@@ -1,13 +1,46 @@
 # Phase 19B bounded implementation plan
 
-Current evidence: [30 November runtime enrollment preparation consolidation](../codex/reports/phase_19b_runtime_enrollment_owner_bound_configuration_operational_evidence_consolidation.md).
+Current evidence — 3 December 2026: [actual consolidated WP2 execution closure](../codex/reports/phase_19b_wp2_actual_execution_closure.md),
+based on the supplied operator receipt and execution account, without private-artifact inspection.
 Conditional deployment procedures remain in the [27 November Gate A review](../codex/reports/phase_19b_operational_evidence_reconciliation_and_gate_a_readiness_review.md).
 Earlier dated plans below retain their historical scope; no operational authorization is granted.
 
-Current stage boundary — 21 November 2026: **19A COMPLETE; 19B ACTIVE** for offline
-implementation, Azure deployment, live integration and validation; **19C NOT STARTED**
-for final documentation and engineering closure. Earlier dated plans below are historical;
-the final continuation addendum governs the current execution sequence and approvals.
+## Current work-package roadmap — 3 December 2026
+
+| Phase, work package or gate | Status |
+|---|---|
+| Phase 19A | COMPLETE |
+| Phase 19B | ACTIVE |
+| WP1 | COMPLETE |
+| WP2 | COMPLETE |
+| WP3 | PREPARED — AUTHORIZATION REQUIRED |
+| WP4–WP6 | PENDING |
+| Operational Gate A | BLOCKED |
+| Phase 19C | NOT_STARTED |
+
+The [accepted simplified roadmap](../codex/reports/phase_19b_strategic_simplification.md#simplified-roadmap-and-acceptance-mapping)
+retains its sequence. Actual WP2 preparation now closes continuity/plan validation,
+Decision L and financial publication, disabled runtime/manifest/public trust/revocations,
+provider/Streamlit/TLS descriptor acceptance and integrated package readback. Historical
+engineering tests and earlier pending statuses remain dated evidence. No deployed gate
+is marked PASS by this closure.
+
+Next is separately authorized WP3 infrastructure/provisioning within a bounded private
+deployment window: current resource/cost/cutoff and host/access verification, destination
+and disk checks, accepted pinned artifacts and credential installation, data services,
+and an explicit authority initialize-or-reopen decision. WP2 did not initialize production
+authorities. WP4 deployed identity/denial checks and basic isolated recovery precede the
+conditional WP5 paid checkpoint. Current source/provider/finance/trust conditions and
+independent execution permissions remain necessary; Decision L's prospective allocation
+does not grant paid authority. WP6 reconciliation, backup, deallocation and delayed billing
+closure remain pending. Gate A stays BLOCKED and Phase 19C has not started.
+
+## Historical stage boundary — 21 November 2026
+
+**19A COMPLETE; 19B ACTIVE** for offline implementation, Azure deployment, live integration
+and validation; **19C NOT STARTED** for final documentation and engineering closure.
+The following dated plans and continuation addenda retain their historical scope and
+conditional procedures, subject to the current status above and separate authorization.
 
 Prepared in Phase 19A, 18 November 2026, against `master` at `b48dde4`. **Not implemented or authorized to begin.** Phase 19 consists only of 19A readiness, 19B deployment/real-model integration, and 19C validation/documentation. This plan does not add a stage or authorize cloud/inference/public access.
 
