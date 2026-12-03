@@ -335,13 +335,77 @@ def test_failure_main_prints_only_fixed_actionable_status(driver,monkeypatch,cap
     assert 'PRIVATE_SECRET' not in json.dumps(result) and result['RETRY_AUTHORIZED'] is False
 
 
-def test_new_committed_baseline_and_exact_review_integrity(driver,monkeypatch):
+@pytest.fixture
+def baseline_git(driver,monkeypatch):
+    """Exercise the real validator with Git output independent of the checkout."""
     old=driver.legacy()
+    responses={
+        ('branch','--show-current'):b'master\n',
+        ('rev-parse','HEAD'):old.HEAD.encode()+b'\n',
+        ('diff','--cached','--name-only'):b'',
+        ('status','--porcelain','--untracked-files=all'):
+            b' M scripts/phase19_wp23_part1.py\n?? scripts/phase19_wp2_prepare.py\n',
+    }
+    calls=[]
+    pipe,devnull=old.subprocess.PIPE,old.subprocess.DEVNULL
+    def git(argv,**kwargs):
+        assert argv[0]=='git'
+        assert kwargs==dict(cwd=old.ROOT,check=True,stdout=pipe,stderr=devnull,timeout=10)
+        args=tuple(argv[1:])
+        assert args in responses
+        calls.append(args)
+        return SimpleNamespace(stdout=responses[args])
+    # Replace only this loaded module's transport, not global subprocess.run.
+    monkeypatch.setattr(old,'subprocess',SimpleNamespace(run=git,PIPE=pipe,DEVNULL=devnull))
+    return SimpleNamespace(old=old,responses=responses,calls=calls)
+
+
+def test_new_committed_baseline_and_exact_review_integrity(driver,baseline_git,monkeypatch):
+    old=baseline_git.old
     assert old.HEAD==driver.BASELINE=='cc17bd846dc2d3b31a4d0842e36a1cf620b1cc2c'
     old.baseline()
+    assert baseline_git.calls==list(baseline_git.responses)
     before=driver.code_identity()
     monkeypatch.setattr(driver,'CODE_FILES',driver.CODE_FILES+('config/settings.py',))
     assert driver.code_identity()!=before
+
+
+def test_clean_historical_baseline_is_accepted(baseline_git):
+    baseline_git.responses[('status','--porcelain','--untracked-files=all')]=b''
+    baseline_git.old.baseline()
+    assert baseline_git.calls==list(baseline_git.responses)
+
+
+@pytest.mark.parametrize(('command','response'),[
+    (('branch','--show-current'),b'feature/synthetic\n'),
+    (('rev-parse','HEAD'),b'0'*40+b'\n'),
+    (('diff','--cached','--name-only'),b'scripts/phase19_wp2_prepare.py\n'),
+    (('status','--porcelain','--untracked-files=all'),b' M unauthorized.py\n'),
+    (('status','--porcelain','--untracked-files=all'),b'?? unauthorized.py\n'),
+    (('status','--porcelain','--untracked-files=all'),b' D scripts/phase19_wp2_prepare.py\n'),
+],ids=['wrong-branch','wrong-head','staged-allowed-file','unauthorized-modified',
+       'unauthorized-untracked','deleted-allowed-file'])
+def test_historical_baseline_rejects_unreviewed_git_state(baseline_git,command,response):
+    baseline_git.responses[command]=response
+    with pytest.raises(ValueError,match='part1 stopped'):
+        baseline_git.old.baseline()
+    assert command in baseline_git.calls
+
+
+def test_exact_review_identity_detects_file_byte_changes(driver,monkeypatch,tmp_path):
+    for name in driver.CODE_FILES:
+        destination=tmp_path/name
+        destination.parent.mkdir(parents=True,exist_ok=True)
+        destination.write_bytes((ROOT/name).read_bytes())
+    before=driver.code_identity()
+    monkeypatch.setattr(driver,'ROOT',tmp_path)
+    assert driver.code_identity()==before
+    changed=tmp_path/driver.CODE_FILES[0]
+    original=changed.read_bytes()
+    changed.write_bytes(bytes([original[0]^1])+original[1:])
+    assert driver.code_identity()!=before
+    changed.write_bytes(original)
+    assert driver.code_identity()==before
 
 
 def test_real_credential_crypto_and_receiver_contract(session,monkeypatch):
