@@ -5,6 +5,8 @@ x-app: &app
   read_only: true
   cap_drop: [ALL]
   security_opt: [no-new-privileges:true]
+  sysctls:
+    net.ipv4.ip_forward: "0"
   tmpfs: ["/tmp:size=128m,uid=10001,gid=10001,mode=0700"]
   environment: &environment
     PYTHONPATH: /app
@@ -39,7 +41,9 @@ services:
         target: /run/secrets/execution-authority
         read_only: true
         bind: {create_host_path: false}
-    networks: [backend, egress]
+    networks:
+      backend: {}
+      api_egress: {gw_priority: 1}
     mem_limit: 3g
     cpus: 1.5
     healthcheck:
@@ -64,7 +68,10 @@ services:
         target: /tmp/.streamlit/secrets.toml
         read_only: true
         bind: {create_host_path: false}
-    networks: [backend, frontend, egress]
+    networks:
+      backend: {}
+      frontend: {}
+      ui_egress: {gw_priority: 1}
     mem_limit: 768m
     cpus: 0.5
     healthcheck:
@@ -158,6 +165,25 @@ services:
       retries: 12
 
 networks:
-  backend: {internal: true}
-  frontend: {internal: true}
-  egress: {}
+  backend:
+    name: polymind19_backend
+    internal: true
+    enable_ipv6: false
+    driver_opts: {com.docker.network.bridge.name: pm19-back}
+  frontend:
+    name: polymind19_frontend
+    internal: true
+    enable_ipv6: false
+    driver_opts: {com.docker.network.bridge.name: pm19-front}
+  api_egress:
+    name: polymind19_api_egress
+    enable_ipv6: false
+    driver_opts: {com.docker.network.bridge.name: pm19-api}
+    ipam:
+      config: [{subnet: "${PHASE19_API_EGRESS_CIDR:?Review a nonoverlapping API egress CIDR}"}]
+  ui_egress:
+    name: polymind19_ui_egress
+    enable_ipv6: false
+    driver_opts: {com.docker.network.bridge.name: pm19-ui}
+    ipam:
+      config: [{subnet: "${PHASE19_UI_EGRESS_CIDR:?Review a nonoverlapping UI egress CIDR}"}]

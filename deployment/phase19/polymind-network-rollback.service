@@ -1,0 +1,25 @@
+# Root-owned local recovery only; no dependency on SSH, Docker or the updater.
+[Unit]
+Description=PolyMind autonomous scoped network rollback
+After=local-fs.target
+ConditionPathExists=/var/lib/polymind-network-rollback/manifest.json
+
+[Service]
+Type=oneshot
+User=root
+UMask=0077
+ExecStart=/usr/bin/python3 -I /usr/local/lib/polymind/network_rollback.py run /var/lib/polymind-network-rollback/manifest.json
+TimeoutStartSec=210
+TimeoutStopSec=5
+KillMode=control-group
+RuntimeDirectory=polymind-network-rollback
+RuntimeDirectoryMode=0700
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadWritePaths=/etc/systemd/system /etc/polymind /opt/polymind /run/systemd/system
+CapabilityBoundingSet=CAP_NET_ADMIN
+RestrictAddressFamilies=AF_UNIX AF_NETLINK
+StandardOutput=journal
+StandardError=journal

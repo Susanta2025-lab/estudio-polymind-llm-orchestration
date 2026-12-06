@@ -1,0 +1,516 @@
+"""Opt-in, stdlib-only wire tests inside a network-none disposable container.
+
+No Docker socket or host namespace is used. NET_ADMIN configures the fixture;
+SYS_ADMIN only creates child network namespaces; NET_BIND_SERVICE binds mock
+ports 53/443. Test clients clear capabilities in their calling thread. All
+addresses, records and workloads are synthetic. This does not attest production
+Docker identity, Azure recovery or installation. Default execution skips wire tests.
+"""
+import ctypes
+import json
+import os
+import socket
+import struct
+import subprocess
+import sys
+import threading
+import time
+import unittest
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+WIRE = os.environ.get("POLYMIND_NETWORK_FIXTURE") == "network-none"
+IP = "/test-tools/ip"
+P, IA, IU, OTHER, HOST = ("93.184.216." + str(i) for i in range(10, 15))
+DNS_MODE = {}
+
+
+def shell(*args, data=None):
+    result = subprocess.run(args, input=data, text=True, capture_output=True, timeout=8, check=False)
+    if result.returncode:
+        raise RuntimeError(result.stderr[:2000])
+    return result.stdout
+
+
+def no_caps():
+    class Header(ctypes.Structure):
+        _fields_ = [("version", ctypes.c_uint32), ("pid", ctypes.c_int)]
+    class Bits(ctypes.Structure):
+        _fields_ = [("effective", ctypes.c_uint32), ("permitted", ctypes.c_uint32), ("inheritable", ctypes.c_uint32)]
+    if ctypes.CDLL(None, use_errno=True).capset(ctypes.byref(Header(0x20080522, 0)), (Bits * 2)()) != 0:
+        raise OSError(ctypes.get_errno(), "capability drop")
+
+
+def encode_name(n):
+    return b"".join(bytes([len(v)]) + v.encode("ascii") for v in n.split(".")) + b"\x00"
+
+
+def dns_reply(query):
+    # Harmless synthetic DNS server only; production delegates wire parsing to dig.
+    pos, labels = 12, []
+    while query[pos]:
+        length = query[pos]
+        labels.append(query[pos + 1:pos + 1 + length].decode("ascii"))
+        pos += length + 1
+    kind, _ = struct.unpack("!HH", query[pos + 1:pos + 5])
+    question = query[12:pos + 5]
+    n = ".".join(labels)
+    mapping = {"provider.fixture.test": P, "api.fixture.test": IA, "ui.fixture.test": IU,
+               "host.fixture.test": HOST, "udp.fixture.test": HOST}
+    if DNS_MODE.get("failure") and n == "api.fixture.test":
+        return query[:2] + struct.pack("!HHHHH", 0x8182, 1, 0, 0, 0) + question
+    if DNS_MODE.get("overlap"):
+        mapping["provider.fixture.test"] = IA
+    alias = b""
+    if DNS_MODE.get("alias") and n == "provider.fixture.test":
+        encoded = encode_name("rotated.fixture.test")
+        alias = b"\xc0\x0c" + struct.pack("!HHIH", 5, 1, 20, len(encoded)) + encoded
+        n = "rotated.fixture.test"
+        mapping[n] = OTHER
+    if kind == 1 and n in mapping:
+        rr = alias + encode_name(n) + struct.pack("!HHIH", 1, 1, 25, 4) + socket.inet_aton(mapping[n])
+        counts = (1 + bool(alias), 0)
+    else:
+        data = encode_name("ns.fixture.test") + encode_name("owner.fixture.test") + struct.pack("!IIIII", 1, 25, 25, 25, 25)
+        rr = alias + encode_name("fixture.test") + struct.pack("!HHIH", 6, 1, 25, len(data)) + data
+        counts = (int(bool(alias)), 1)
+    return query[:2] + struct.pack("!HHHHH", 0x8180, 1, counts[0], counts[1], 0) + question + rr
+
+
+def child():
+    connections, retained, counts = {}, {}, {"received": 0}
+
+    def serve(port, dns=False, udp=False, ipv6=False, address=None):
+        listener = socket.socket(socket.AF_INET6 if ipv6 else socket.AF_INET,
+                                 socket.SOCK_DGRAM if udp else socket.SOCK_STREAM)
+        listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        if ipv6:
+            listener.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_V6ONLY, 1)
+        listener.bind((address or ("::" if ipv6 else "0.0.0.0"), port))
+        if udp:
+            def receive():
+                while True:
+                    _, source = listener.recvfrom(1024)
+                    counts["received"] += 1
+                    listener.sendto(b"ok", source)
+            threading.Thread(target=receive, daemon=True).start()
+            return
+        listener.listen()
+        def accepted(conn):
+            try:
+                if dns:
+                    length = conn.recv(2)
+                    if len(length) != 2:
+                        return
+                    size = struct.unpack("!H", length)[0]
+                    data = b""
+                    while len(data) < size:
+                        data += conn.recv(size - len(data))
+                    result = dns_reply(data)
+                    conn.sendall(struct.pack("!H", len(result)) + result)
+                    return
+                while True:
+                    data = conn.recv(256)
+                    if not data:
+                        break
+                    counts["received"] += 1
+                    connections[data.decode("ascii")] = conn
+                    conn.sendall(b"ok")
+            except OSError:
+                pass
+            finally:
+                conn.close()
+        def accept():
+            while True:
+                conn, _ = listener.accept()
+                threading.Thread(target=accepted, args=(conn,), daemon=True).start()
+        threading.Thread(target=accept, daemon=True).start()
+
+    print("ready", flush=True)
+    for line in sys.stdin:
+        request = json.loads(line)
+        try:
+            action = request["action"]
+            if action == "ip":
+                result = shell(IP, *request["args"])
+            elif action == "serve":
+                serve(request["port"], request.get("dns", False), request.get("udp", False),
+                      request.get("ipv6", False), request.get("address"))
+                result = True
+            elif action == "dns_mode":
+                DNS_MODE.clear()
+                DNS_MODE.update(request["mode"])
+                result = True
+            elif action == "count":
+                result = counts["received"]
+            elif action == "push":
+                connections[request["token"]].sendall(b"push")
+                result = True
+            else:
+                output = []
+                def client(action=action, request=request, output=output):
+                    no_caps()
+                    conn = None
+                    try:
+                        if action in {"recv", "exchange"}:
+                            conn = retained[request["key"]]
+                        else:
+                            family = socket.AF_INET6 if ":" in request["address"] else socket.AF_INET
+                            conn = socket.socket(family, socket.SOCK_DGRAM if request.get("udp") else socket.SOCK_STREAM)
+                            if request.get("source"):
+                                conn.setsockopt(socket.SOL_IP, 15, 1)  # IP_FREEBIND; no capabilities needed.
+                                conn.bind((request["source"], 0))
+                            conn.settimeout(request.get("timeout", 0.6))
+                            conn.connect((request["address"], request.get("port", 443)))
+                        if action == "recv":
+                            output.append(conn.recv(16).decode("ascii"))
+                        else:
+                            conn.sendall(request.get("token", "probe").encode("ascii"))
+                            output.append(conn.recv(16).decode("ascii"))
+                        if action == "open":
+                            retained[request["key"]] = conn
+                        elif action not in {"recv", "exchange"}:
+                            conn.close()
+                    except OSError as exc:
+                        output.append({"errno": exc.errno, "error": type(exc).__name__} if request.get("diagnostic") else False)
+                        if conn and action not in {"recv", "exchange"}:
+                            conn.close()
+                t = threading.Thread(target=client)
+                t.start()
+                t.join(3)
+                result = output[0] if output else False
+            print(json.dumps({"result": result}), flush=True)
+        except (OSError, ValueError, KeyError, RuntimeError) as exc:
+            print(json.dumps({"error": type(exc).__name__}), flush=True)
+
+
+@unittest.skipUnless(WIRE, "requires explicit disposable network-none fixture")
+class WirePolicy(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        sys.path.insert(0, "/policy")
+        import network_policy
+        cls.p = network_policy
+        # Refuse attached networks before any mutation; never use a host namespace.
+        assert Path("/.dockerenv").exists()
+        initial = json.loads(shell(IP, "-j", "link"))
+        assert [x["ifname"] for x in initial] == ["lo"]
+        assert not shell(IP, "route", "show", "default").strip()
+        cls.children = {}
+        cls.updater = None
+        try:
+            for role in ("api", "ui", "gateway", "redis", "chroma", "remote"):
+                process = subprocess.Popen(["/test-tools/unshare", "--net", sys.executable, __file__, "child"],
+                                           stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+                assert process.stdout.readline().strip() == "ready"
+                cls.children[role] = process
+                cls.rpc(role, action="ip", args=["link", "set", "lo", "up"])
+            shell(IP, "link", "set", "lo", "up")
+            for i, key in enumerate(("api", "ui", "backend", "frontend"), 1):
+                bridge = cls.p.BRIDGES[key]
+                shell(IP, "link", "add", bridge, "type", "bridge")
+                shell(IP, "addr", "add", f"10.250.{i}.1/24", "dev", bridge)
+                shell(IP, "link", "set", bridge, "up")
+            attachments = {"api": [("api", 1, 2), ("backend", 3, 2)],
+                           "ui": [("ui", 2, 3), ("backend", 3, 3), ("frontend", 4, 3)],
+                           "gateway": [("frontend", 4, 4)], "redis": [("backend", 3, 4)],
+                           "chroma": [("backend", 3, 5)]}
+            for role, ports in attachments.items():
+                for j, (key, subnet, host) in enumerate(ports):
+                    parent, peer = role[:3] + str(j), role[:3] + "p" + str(j)
+                    shell(IP, "link", "add", parent, "type", "veth", "peer", "name", peer)
+                    shell(IP, "link", "set", peer, "netns", str(cls.children[role].pid))
+                    shell(IP, "link", "set", parent, "master", cls.p.BRIDGES[key])
+                    shell(IP, "link", "set", parent, "up")
+                    cls.rpc(role, action="ip", args=["link", "set", peer, "name", "eth" + str(j)])
+                    dev = "eth" + str(j)
+                    mac = f"02:00:00:00:{subnet:02x}:{host:02x}"
+                    cls.rpc(role, action="ip", args=["link", "set", dev, "address", mac])
+                    cls.rpc(role, action="ip", args=["addr", "add", f"10.250.{subnet}.{host}/24", "dev", dev])
+                    cls.rpc(role, action="ip", args=["link", "set", dev, "up"])
+                gateway = ports[0][1]
+                cls.rpc(role, action="ip", args=["route", "add", "default", "via", f"10.250.{gateway}.1"])
+                cls.rpc(role, action="serve", port=443)
+            cls.rpc("gateway", action="serve", port=9443)
+            shell(IP, "link", "add", "wan0", "type", "veth", "peer", "name", "rem0")
+            shell(IP, "link", "set", "rem0", "netns", str(cls.children["remote"].pid))
+            shell(IP, "addr", "add", "10.250.9.1/24", "dev", "wan0")
+            shell(IP, "link", "set", "wan0", "up")
+            cls.rpc("remote", action="ip", args=["addr", "add", "10.250.9.2/24", "dev", "rem0"])
+            cls.rpc("remote", action="ip", args=["link", "set", "rem0", "up"])
+            cls.rpc("remote", action="ip", args=["route", "add", "10.250.0.0/16", "via", "10.250.9.1"])
+            for address in (P, IA, IU, OTHER, HOST, cls.p.DNS, "169.254.169.254"):
+                cls.rpc("remote", action="ip", args=["addr", "add", address + "/32", "dev", "lo"])
+                shell(IP, "route", "add", address + "/32", "via", "10.250.9.2")
+            cls.rpc("remote", action="serve", port=443)
+            cls.rpc("remote", action="serve", port=53, dns=True)
+            cls.rpc("remote", action="serve", port=853)
+            cls.rpc("remote", action="serve", port=80)
+            cls.rpc("remote", action="serve", port=443, udp=True, address=IA)
+            cls.rpc("remote", action="serve", port=53, udp=True, address=cls.p.DNS)
+            cls.rpc("remote", action="serve", port=53, udp=True, address=OTHER)
+            shell(IP, "-6", "addr", "add", "2001:db8:1::1/64", "dev", "pm19-api", "nodad")
+            shell(IP, "-6", "addr", "add", "2001:db8:9::1/64", "dev", "wan0", "nodad")
+            cls.rpc("api", action="ip", args=["-6", "addr", "add", "2001:db8:1::2/64", "dev", "eth0", "nodad"])
+            cls.rpc("api", action="ip", args=["-6", "route", "add", "default", "via", "2001:db8:1::1"])
+            cls.rpc("remote", action="ip", args=["-6", "addr", "add", "2001:db8:9::2/64", "dev", "rem0", "nodad"])
+            cls.rpc("remote", action="ip", args=["-6", "addr", "add", "2001:db8:100::10/128", "dev", "lo", "nodad"])
+            cls.rpc("remote", action="ip", args=["-6", "route", "add", "2001:db8:1::/64", "via", "2001:db8:9::1"])
+            shell(IP, "-6", "route", "add", "2001:db8:100::10/128", "via", "2001:db8:9::2")
+            # Fixture-only static neighbours remove unrelated NDP setup timing.
+            wan_mac = json.loads(shell(IP, "-j", "link", "show", "dev", "wan0"))[0]["address"]
+            remote_mac = json.loads(cls.rpc("remote", action="ip", args=["-j", "link", "show", "dev", "rem0"]))[0]["address"]
+            shell(IP, "-6", "neigh", "replace", "2001:db8:9::2", "lladdr", remote_mac, "dev", "wan0", "nud", "permanent")
+            cls.rpc("remote", action="ip", args=["-6", "neigh", "replace", "2001:db8:9::1", "lladdr", wan_mac, "dev", "rem0", "nud", "permanent"])
+            cls.rpc("remote", action="serve", port=443, ipv6=True)
+            assert cls.rpc("remote", action="probe", address="2001:db8:100::10", timeout=2) == "ok"
+            result = cls.rpc("api", action="probe", address="2001:db8:100::10", timeout=2, diagnostic=True)
+            assert result == "ok", (result, shell(IP, "-6", "neigh"),
+                                     Path("/proc/sys/net/ipv6/conf/pm19-api/forwarding").read_text())
+            assert cls.rpc("api", action="probe", address="169.254.169.254", port=80) == "ok"
+            cls.host_listener = socket.socket()
+            cls.host_listener.bind(("10.250.1.1", 443))
+            cls.host_listener.listen()
+            def host_service():
+                while True:
+                    conn, _ = cls.host_listener.accept()
+                    with conn:
+                        conn.recv(64)
+                        conn.sendall(b"ok")
+            threading.Thread(target=host_service, daemon=True).start()
+            assert cls.rpc("api", action="probe", address="10.250.1.1") == "ok"
+            # A synthetic vendor NAT table and permissive iptables chain must survive.
+            shell("/test-tools/iptables-nft", "-N", "DOCKER-USER")
+            shell("/test-tools/iptables-nft", "-A", "FORWARD", "-j", "DOCKER-USER")
+            shell("/test-tools/iptables-nft", "-A", "DOCKER-USER", "-j", "ACCEPT")
+            shell("/usr/sbin/nft", "-f", "-", data='table ip fixture_nat {\n chain post {\n type nat hook postrouting priority srcnat;\n oifname "wan0" masquerade\n }\n}\n')
+            cls.doc = {"operator_peer": "100.100.100.1", "platform_interface": "wan0",
+                       "window": {"from": "2000-01-01T00:00:00Z", "until": "2099-01-01T00:00:00Z"}}
+            cls.p.bootstrap(cls.doc)
+            cls.p.bootstrap(cls.doc)
+            cls.bound = {"api_binding": "02:00:00:00:01:02 . 10.250.1.2", "api_return": "10.250.1.2",
+                         "ui_binding": "02:00:00:00:02:03 . 10.250.2.3", "ui_return": "10.250.2.3",
+                         "gateway": "10.250.4.4"}
+        except BaseException:
+            cls.tearDownClass()
+            raise
+
+    @classmethod
+    def rpc(cls, role, **request):
+        proc = cls.children[role]
+        proc.stdin.write(json.dumps(request) + "\n")
+        proc.stdin.flush()
+        answer = json.loads(proc.stdout.readline())
+        if "error" in answer:
+            raise AssertionError(answer)
+        return answer["result"]
+
+    @classmethod
+    def tearDownClass(cls):
+        if cls.updater and cls.updater.poll() is None:
+            cls.updater.kill()
+            cls.updater.wait(timeout=5)
+        for proc in cls.children.values():
+            proc.terminate()
+            proc.wait(timeout=5)
+            proc.stdin.close()
+            proc.stdout.close()
+        if hasattr(cls, "host_listener"):
+            cls.host_listener.close()
+
+    def setUp(self):
+        self.install()
+
+    def install(self, provider=False, ttl=30, bound=None):
+        entries = {"api_identity": [(IA, ttl)], "ui_identity": [(IU, ttl)], "host_https": [(HOST, ttl)]}
+        if provider:
+            entries["provider"] = [(P, ttl)]
+        for key, value in (self.bound if bound is None else bound).items():
+            entries[key] = [(value, ttl)]
+        self.p.nft(self.p.replace_sets(entries))
+
+    def probe(self, role, address, expected, **kwargs):
+        self.assertEqual(self.rpc(role, action="probe", address=address, **kwargs), "ok" if expected else False)
+
+    def test_01_positive_controls_and_disabled_provider(self):
+        self.probe("api", IA, True)
+        self.probe("ui", IU, True)
+        self.probe("api", P, False)
+        self.probe("ui", P, False)
+        self.probe("ui", IA, False)
+        self.probe("api", IU, False)
+        self.install(provider=True)
+        self.probe("api", P, True)
+        self.probe("ui", P, False)
+        self.probe("api", OTHER, False)
+
+    def test_02_internal_only_and_host_protection(self):
+        for role in ("gateway", "redis", "chroma"):
+            self.probe(role, P, False)
+        self.probe("ui", "10.250.3.2", True)
+        self.probe("gateway", "10.250.4.3", True)
+        self.probe("api", "10.250.1.1", False)
+        self.probe("api", "169.254.169.254", False, port=80)
+        self.probe("api", IA, False, port=853)
+        self.probe("remote", IA, True, port=853)
+        self.probe("remote", IA, True, udp=True)
+        self.probe("api", IA, False, udp=True)
+        self.probe("api", self.p.DNS, True, port=53, udp=True)
+        self.probe("remote", OTHER, True, port=53, udp=True)
+        self.probe("api", OTHER, False, port=53, udp=True)
+        self.probe("api", "2001:db8:100::10", False)
+        with socket.create_connection(("10.250.4.4", 9443), 0.6) as conn:
+            conn.sendall(b"gateway")
+            self.assertEqual(conn.recv(16), b"ok")
+
+    def test_03_wrong_attribution_and_readdressing(self):
+        self.install(provider=True)
+        self.probe("ui", P, False, source="10.250.1.2")
+        self.p.nft(self.p.replace_sets({}))
+        self.probe("api", IA, False)
+        self.install(bound={**self.bound, "api_binding": "02:00:00:00:01:99 . 10.250.1.2"})
+        self.probe("api", IA, False)
+        self.install()
+        self.rpc("api", action="ip", args=["route", "add", IA + "/32", "via", "10.250.3.1", "dev", "eth1"])
+        self.probe("api", IA, False)
+        self.rpc("api", action="ip", args=["route", "del", IA + "/32"])
+        self.rpc("api", action="ip", args=["addr", "del", "10.250.1.2/24", "dev", "eth0"])
+        self.rpc("api", action="ip", args=["addr", "add", "10.250.1.20/24", "dev", "eth0"])
+        self.rpc("api", action="ip", args=["route", "replace", "default", "via", "10.250.1.1"])
+        self.probe("api", IA, False)
+        self.install(bound={**self.bound, "api_binding": "02:00:00:00:01:02 . 10.250.1.20", "api_return": "10.250.1.20"})
+        self.probe("api", IA, True)
+        self.rpc("api", action="ip", args=["addr", "del", "10.250.1.20/24", "dev", "eth0"])
+        self.rpc("api", action="ip", args=["addr", "add", "10.250.1.2/24", "dev", "eth0"])
+        self.rpc("api", action="ip", args=["route", "replace", "default", "via", "10.250.1.1"])
+
+    def test_04_expiry_revokes_both_directions_of_established_flow(self):
+        self.install(provider=True, ttl=2)
+        self.assertEqual(self.rpc("api", action="open", address=P, key="live", token="live"), "ok")
+        before = self.rpc("remote", action="count")
+        time.sleep(2.2)
+        self.rpc("remote", action="push", token="live")
+        self.assertFalse(self.rpc("api", action="recv", key="live"))
+        self.assertFalse(self.rpc("api", action="exchange", key="live", token="expired"))
+        self.assertEqual(self.rpc("remote", action="count"), before)
+        self.probe("api", IA, False)
+
+    def test_05_dns_and_kernel_update_failure(self):
+        values, deadline, chains = self.p.resolve("provider.fixture.test", [])
+        self.assertEqual(values, {P})
+        self.assertGreater(deadline, time.monotonic())
+        self.assertEqual(len(chains), 2)
+        self.p.nft(self.p.replace_sets({}))
+        with self.assertRaises(self.p.PolicyError):
+            self.p.nft("add element inet polymind19 missing_set { 93.184.216.10 }\n")
+        self.probe("api", IA, False)
+        self.install()
+        self.probe("api", IA, True)
+
+    def test_06_vendor_preservation_and_scoped_rollback(self):
+        self.p.bootstrap(self.doc)
+        self.probe("api", IA, False)
+        listing = shell("/usr/sbin/nft", "list", "tables")
+        self.assertIn("table ip filter", listing)
+        self.assertIn("table ip fixture_nat", listing)
+        self.assertIn("-A DOCKER-USER -j ACCEPT", shell("/test-tools/iptables-nft", "-S", "DOCKER-USER"))
+        # A rollback removes the owned guard only after fixture workloads stop.
+        for role in ("api", "ui", "gateway", "redis", "chroma"):
+            self.rpc(role, action="ip", args=["link", "set", "eth0", "down"])
+        shell("/usr/sbin/nft", "delete", "table", "inet", "polymind19")
+        listing = shell("/usr/sbin/nft", "list", "tables")
+        self.assertNotIn("table inet polymind19", listing)
+        self.assertIn("table ip filter", listing)
+        self.assertIn("table ip fixture_nat", listing)
+        self.p.bootstrap(self.doc)
+        for role in ("api", "ui", "gateway", "redis", "chroma"):
+            self.rpc(role, action="ip", args=["link", "set", "eth0", "up"])
+            subnet = {"api": 1, "ui": 2, "gateway": 4, "redis": 3, "chroma": 3}[role]
+            self.rpc(role, action="ip", args=["route", "replace", "default", "via", f"10.250.{subnet}.1"])
+        self.install()
+        self.probe("api", IA, True)
+
+    def synthetic_policy(self):
+        stamp = datetime.now(timezone.utc)
+        def fmt(d):
+            return d.strftime("%Y-%m-%dT%H:%M:%SZ")
+        return self.p.validate({
+            "version": "phase19-network/1", "valid_from": fmt(stamp - timedelta(minutes=1)),
+            "valid_until": fmt(stamp + timedelta(hours=1)),
+            "window": {"from": fmt(stamp - timedelta(seconds=1)), "until": fmt(stamp + timedelta(minutes=2)),
+                       "provider_enabled": True, "independent_execution_reference": "synthetic-offline-fixture"},
+            "names": {"provider": ["provider.fixture.test"], "api_identity": ["api.fixture.test"],
+                      "ui_identity": ["ui.fixture.test"], "host_https": ["host.fixture.test"], "host_udp": ["udp.fixture.test"]},
+            "images": {s: "sha256:" + "1" * 64 for s in self.p.SERVICES},
+            "operator_peer": "100.100.100.1", "platform_interface": "wan0", "denied_networks": ["10.0.0.0/8"]})
+
+    def test_07_live_dns_rotation_overlap_and_failure(self):
+        doc = self.synthetic_policy()
+        try:
+            self.rpc("remote", action="dns_mode", mode={"alias": True})
+            addresses, deadline, chains = self.p.resolve("provider.fixture.test", [])
+            self.assertEqual(addresses, {OTHER})
+            self.assertLessEqual(deadline - time.monotonic(), 20)
+            self.assertIn("rotated.fixture.test", chains[0])
+            self.p.nft(self.p.replace_sets(self.p.snapshot(doc, self.bound)))
+            self.probe("api", OTHER, True)
+            self.probe("api", P, False)
+            for mode in ({"overlap": True}, {"failure": True}):
+                self.rpc("remote", action="dns_mode", mode=mode)
+                self.p.nft(self.p.replace_sets(self.p.snapshot(doc, self.bound)))
+                self.probe("api", IA, False)
+                self.probe("ui", IU, False)
+                self.probe("api", P, False)
+        finally:
+            self.rpc("remote", action="dns_mode", mode={})
+
+    def test_08_updater_death_and_policy_window_expiry(self):
+        doc = self.synthetic_policy()
+        target = Path("/run/fixture/policy.json")
+        target.write_text(json.dumps(doc))
+        target.chmod(0o600)
+        env = dict(os.environ, POLYMIND_FIXTURE_BINDINGS=json.dumps(self.bound))
+        type(self).updater = subprocess.Popen([sys.executable, __file__, "updater"], stdout=subprocess.PIPE,
+                                              text=True, env=env)
+        self.assertEqual(self.updater.stdout.readline().strip(), "network-policy: update completed")
+        self.assertEqual(self.p.PROVENANCE.parent.name, "polymind-network")
+        provenance = Path("/run/fixture/provenance.json")
+        self.assertEqual(provenance.stat().st_mode & 0o777, 0o600)
+        self.assertEqual(provenance.stat().st_uid, 0)
+        self.assertEqual(len(json.loads(provenance.read_text())["profiles"]), 5)
+        self.probe("api", IA, True)
+        self.updater.kill()
+        self.updater.wait(timeout=5)
+        self.updater.stdout.close()
+        time.sleep(15.2)  # DNS TTL25 minus the 10-second transaction safety margin.
+        self.probe("api", IA, False)
+        doc["window"]["until"] = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        self.p.nft(self.p.replace_sets(self.p.snapshot(doc, self.bound)))
+        self.probe("api", P, False)
+
+    def test_09_delayed_update_cannot_renew_expired_authorization(self):
+        entries = self.p.Snapshot()
+        entries.update({"provider": [(P, 30)], "api_identity": [(IA, 30)]})
+        entries.update({k: [(v, 30)] for k, v in self.bound.items()})
+        entries.deadlines.update(provider=time.time() - 1, api_identity=time.time() + 2)
+        self.p.nft(self.p.replace_sets(entries))
+        self.probe("api", IA, True)
+        self.probe("api", P, False)
+        time.sleep(2.2)
+        self.probe("api", IA, False)
+        listing = shell("/usr/sbin/nft", "list", "set", "inet", "polymind19", "api_identity")
+        self.assertIn(IA, listing)  # Relative timeout is still live; absolute guard denies.
+
+
+if __name__ == "__main__":
+    if sys.argv[-1:] == ["child"]:
+        child()
+    elif sys.argv[-1:] == ["updater"]:
+        sys.path.insert(0, "/policy")
+        import network_policy
+        network_policy.inventory = lambda _: json.loads(os.environ["POLYMIND_FIXTURE_BINDINGS"])
+        network_policy.PROVENANCE = Path("/run/fixture/provenance.json")
+        sys.argv = [__file__, "watch", "/run/fixture/policy.json"]
+        network_policy.main()
+    else:
+        unittest.main()

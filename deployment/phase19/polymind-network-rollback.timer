@@ -1,0 +1,19 @@
+# Arm only with a reviewed private manifest. Do not enable as part of this task.
+# For reboot acceptance, use a reviewed absolute UTC OnCalendar override and
+# Persistent=true; clear OnActiveSec so reboot cannot extend the approved deadline.
+[Unit]
+Description=PolyMind independent rollback deadline
+# Early-boot recovery must not inherit calendar timer time-sync/network waits.
+DefaultDependencies=no
+After=local-fs.target
+Before=shutdown.target
+Conflicts=shutdown.target
+
+[Timer]
+OnActiveSec=600s
+AccuracySec=1s
+RandomizedDelaySec=0
+Unit=polymind-network-rollback.service
+
+[Install]
+WantedBy=timers.target

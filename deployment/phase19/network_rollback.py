@@ -1,0 +1,284 @@
+"""Independent root-only rollback. Never starts the application or restores vendor rules.
+
+Install the reviewed callback and private snapshot manifest before arming the timer.
+Only fixed PolyMind files and the owned nft table are eligible for restoration.
+"""
+import argparse
+import fcntl
+import hashlib
+import json
+import os
+import re
+import stat
+import subprocess
+import time
+from pathlib import Path
+
+PROJECT = "polymind19"
+TABLE = "polymind19"
+MARKER = "PolyMind phase19 IP containment v1"
+APP = "polymind.service"
+UPDATER = "polymind-network.service"
+DROPIN = "/etc/systemd/system/docker.service.d/polymind-network.conf"
+TARGETS = {
+    DROPIN, "/etc/systemd/system/polymind.service",
+    "/etc/systemd/system/polymind-network.service", "/etc/polymind/network-policy.json",
+    "/etc/polymind/compose.env", "/opt/polymind/docker-compose.phase19.yml",
+}
+SETS = {"provider", "api_identity", "ui_identity", "host_https", "host_udp",
+        "api_binding", "ui_binding", "api_return", "ui_return", "gateway"}
+LOCK = Path("/run/polymind-network-rollback/lock")
+LIMIT = 1024 * 1024
+
+
+class RollbackError(ValueError):
+    """Leave enforcement installed and require independent recovery."""
+
+
+def sha(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def trusted(path, *, private=False):
+    path = Path(path)
+    for parent in path.parents:
+        s = parent.lstat()
+        if not stat.S_ISDIR(s.st_mode) or s.st_uid != 0 or s.st_mode & 0o022:
+            raise RollbackError("untrusted parent")
+    s = path.lstat()
+    if not stat.S_ISREG(s.st_mode) or s.st_uid != 0 or s.st_gid != 0 or s.st_nlink != 1 or s.st_mode & 0o022:
+        raise RollbackError("untrusted file")
+    if private and (stat.S_IMODE(s.st_mode) != 0o600 or stat.S_IMODE(path.parent.stat().st_mode) != 0o700):
+        raise RollbackError("private custody required")
+    if s.st_size > LIMIT:
+        raise RollbackError("oversized input")
+    return path.read_bytes()
+
+
+def current(path):
+    path = Path(path)
+    if path.is_symlink():
+        raise RollbackError("symlink target")
+    return sha(trusted(path)) if path.exists() else None
+
+
+def load(path):
+    path = Path(path)
+    data = json.loads(trusted(path, private=True))
+    if data.get("version") != "phase19-rollback/1" or set(data["files"]) != TARGETS:
+        raise RollbackError("manifest inventory")
+    if sha(trusted(Path(__file__))) != data["callback_sha256"]:
+        raise RollbackError("callback identity")
+    ids = data["container_ids"]
+    if not isinstance(ids, list) or len(ids) > 32 or any(not re.fullmatch(r"[0-9a-f]{64}", n) for n in ids):
+        raise RollbackError("container identities")
+    for target, entry in data["files"].items():
+        if not re.fullmatch(r"[0-9a-f]{64}", entry["installed_sha256"]):
+            raise RollbackError("unreviewed installation")
+        before = entry["before_sha256"]
+        if before is not None:
+            if not re.fullmatch(r"[0-9a-f]{64}", before) or entry["before_mode"] not in (0o600, 0o644):
+                raise RollbackError("snapshot metadata")
+            if not re.fullmatch(r"before-[0-9]+", entry["snapshot"]):
+                raise RollbackError("snapshot location")
+            if sha(trusted(path.parent / entry["snapshot"], private=True)) != before:
+                raise RollbackError("snapshot identity")
+        elif entry["snapshot"] is not None or entry["before_mode"] is not None:
+            raise RollbackError("absent snapshot")
+        if current(target) not in {entry["installed_sha256"], before}:
+            raise RollbackError("unexpected current file")
+    # This first-install rollback must detach the new Docker dependency.
+    if data["files"][DROPIN]["before_sha256"] is not None:
+        raise RollbackError("existing guard dependency needs separate review")
+    snapshots = data["audit_snapshots"]
+    if set(snapshots) != {"nft-before.json", "iptables-before.rules", "ip6tables-before.rules"}:
+        raise RollbackError("audit snapshot inventory")
+    for name, digest in snapshots.items():
+        if sha(trusted(path.parent / name, private=True)) != digest:
+            raise RollbackError("audit snapshot identity")
+    return data
+
+
+class Runner:
+    def __init__(self):
+        self.deadline = time.monotonic() + 180
+
+    def __call__(self, args, *, data=None, timeout=8, allow_failure=False):
+        remaining = self.deadline - time.monotonic()
+        if remaining <= 1:
+            raise RollbackError("execution deadline")
+        if args[0] == "/usr/bin/docker":
+            args = [args[0], "--host=unix:///var/run/docker.sock",
+                    "--config=/var/lib/polymind-network-rollback/docker-client", *args[1:]]
+        result = subprocess.run(args, input=data, text=True, capture_output=True, check=False,
+                                timeout=min(timeout, remaining - 1))
+        if len(result.stdout) > LIMIT or (result.returncode and not allow_failure):
+            raise RollbackError("local operation failed")
+        return result.stdout
+
+
+def table(run):
+    data = json.loads(run(["/usr/sbin/nft", "-j", "list", "tables"]))
+    if not any(t.get("table", {}).get("family") == "inet" and t["table"].get("name") == TABLE
+               for t in data["nftables"]):
+        return None
+    data = json.loads(run(["/usr/sbin/nft", "-j", "list", "table", "inet", TABLE]))
+    headers = [x["table"] for x in data["nftables"] if "table" in x]
+    if len(headers) != 1 or headers[0].get("comment") != MARKER:
+        raise RollbackError("table ownership")
+    sets = {x["set"]["name"] for x in data["nftables"] if "set" in x}
+    if not sets <= SETS:
+        raise RollbackError("unexpected owned sets")
+    return sets
+
+
+def withdraw(run):
+    sets = table(run)
+    if sets:
+        run(["/usr/sbin/nft", "-f", "-"], data="".join(
+            f"flush set inet {TABLE} {name}\n" for name in sorted(sets)))
+    return sets is not None
+
+
+def restore(path, manifest, directory):
+    entry = manifest["files"][path]
+    before = entry["before_sha256"]
+    state = current(path)
+    if state == before:
+        return
+    if state != entry["installed_sha256"]:
+        raise RollbackError("restore conflict")
+    target = Path(path)
+    if before is None:
+        target.unlink()
+    else:
+        raw = trusted(directory / entry["snapshot"], private=True)
+        if sha(raw) != before:
+            raise RollbackError("snapshot changed")
+        temporary = target.parent / (".polymind-restore-" + str(os.getpid()))
+        fd = os.open(temporary, os.O_CREAT | os.O_EXCL | os.O_WRONLY | os.O_NOFOLLOW, entry["before_mode"])
+        try:
+            with os.fdopen(fd, "wb") as stream:
+                os.fchmod(stream.fileno(), entry["before_mode"])
+                stream.write(raw)
+                stream.flush()
+                os.fsync(stream.fileno())
+            os.replace(temporary, target)
+        finally:
+            temporary.unlink(missing_ok=True)
+    fd = os.open(target.parent, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
+def ids(text):
+    values = text.split()
+    if len(values) > 256 or any(not re.fullmatch(r"[0-9a-f]{64}", value) for value in values):
+        raise RollbackError("ambiguous container inventory")
+    return set(values)
+
+
+def project_ids(run):
+    return ids(run(["/usr/bin/docker", "ps", "-aq", "--no-trunc", "--filter",
+                    "label=com.docker.compose.project=" + PROJECT]))
+
+
+def inspect(run, cid):
+    fmt = ('{"project":{{json (index .Config.Labels "com.docker.compose.project")}},'
+           '"running":{{json .State.Running}},"restarting":{{json .State.Restarting}},"pid":{{json .State.Pid}},'
+           '"restart_policy":{{json .HostConfig.RestartPolicy.Name}}}')
+    state = json.loads(run(["/usr/bin/docker", "inspect", "--format", fmt, cid]))
+    if state["project"] != PROJECT:
+        raise RollbackError("container ownership")
+    return state
+
+
+def rollback(manifest, directory, run):
+    withdraw(run)
+    run(["/usr/bin/systemctl", "mask", "--runtime", APP, UPDATER])
+    run(["/usr/bin/systemctl", "disable", APP])
+    run(["/usr/bin/systemctl", "stop", "--no-block", APP])
+    # A missing local daemon cannot establish stop state, especially with live
+    # restore. Leave its guard dependency intact and fail closed in that case.
+    run(["/usr/bin/docker", "info", "--format", "{{.ServerVersion}}"])
+    all_ids = ids(run(["/usr/bin/docker", "ps", "-aq", "--no-trunc"]))
+    selected = project_ids(run) | (set(manifest["container_ids"]) & all_ids)
+    for cid in selected:
+        inspect(run, cid)
+    if selected:
+        run(["/usr/bin/docker", "update", "--restart=no", *sorted(selected)])
+        run(["/usr/bin/docker", "stop", "--time=90", *sorted(selected)], timeout=95)
+    remaining = project_ids(run)
+    if not remaining <= selected:
+        raise RollbackError("workload recreation during rollback")
+    all_ids = ids(run(["/usr/bin/docker", "ps", "-aq", "--no-trunc"]))
+    for cid in (selected | remaining) & all_ids:
+        state = inspect(run, cid)
+        if state["running"] or state["restarting"] or state["pid"] != 0 or state["restart_policy"] != "no":
+            raise RollbackError("workload stop not established")
+    restore(DROPIN, manifest, directory)
+    run(["/usr/bin/systemctl", "daemon-reload"])
+    run(["/usr/bin/systemctl", "stop", UPDATER], timeout=20)
+    state = dict(line.split("=", 1) for line in run([
+        "/usr/bin/systemctl", "show", UPDATER, "--property=ActiveState,MainPID,ControlPID"
+    ]).splitlines() if "=" in line)
+    if state.get("ActiveState") not in {"inactive", "failed"} or state.get("MainPID") != "0" or state.get("ControlPID") != "0":
+        raise RollbackError("updater stop not established")
+    withdraw(run)
+    # Restore only reviewed PolyMind files; never replay global firewall snapshots.
+    for path in sorted(TARGETS - {DROPIN}):
+        restore(path, manifest, directory)
+    run(["/usr/bin/systemctl", "daemon-reload"])
+    if table(run) is not None:
+        run(["/usr/sbin/nft", "delete", "table", "inet", TABLE])
+
+
+def execute(path, run=None):
+    manifest = load(path)  # No mutation before custody, identity and snapshots pass.
+    runner = run or Runner()
+    try:
+        rollback(manifest, Path(path).parent, runner)
+    except (RollbackError, OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError):
+        try:
+            runner(["/usr/bin/systemctl", "stop", UPDATER], timeout=20)
+        except (RollbackError, OSError, subprocess.SubprocessError):
+            pass
+        try:
+            withdraw(runner)
+        except (RollbackError, OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError):
+            pass  # Existing owned guard is never removed on this error path.
+        raise RollbackError("safe rollback not established") from None
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("action", choices=("check", "run"))
+    parser.add_argument("manifest", type=Path)
+    args = parser.parse_args()
+    if os.geteuid() != 0:
+        raise SystemExit("rollback: root custody required")
+    try:
+        if args.action == "check":
+            load(args.manifest)
+            print("rollback: local snapshot check passed")
+        else:
+            LOCK.parent.mkdir(mode=0o700, exist_ok=True)
+            s = LOCK.parent.lstat()
+            if not stat.S_ISDIR(s.st_mode) or s.st_uid != 0 or stat.S_IMODE(s.st_mode) != 0o700:
+                raise RollbackError("lock custody")
+            fd = os.open(LOCK, os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
+            with os.fdopen(fd, "a") as stream:
+                s = os.fstat(stream.fileno())
+                if s.st_uid != 0 or s.st_nlink != 1 or stat.S_IMODE(s.st_mode) != 0o600:
+                    raise RollbackError("lock identity")
+                fcntl.flock(stream, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                execute(args.manifest)
+            print("rollback: complete; application remains stopped")
+    except (RollbackError, OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError):
+        raise SystemExit("rollback: denied; retain enforcement and use independent recovery") from None
+
+
+if __name__ == "__main__":
+    main()

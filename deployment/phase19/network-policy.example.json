@@ -1,0 +1,22 @@
+{
+  "version": "phase19-network/1",
+  "valid_from": "2000-01-01T00:00:00Z",
+  "valid_until": "2000-01-02T00:00:00Z",
+  "window": {
+    "from": "2000-01-01T00:00:00Z",
+    "until": "2000-01-01T01:00:00Z",
+    "provider_enabled": false,
+    "independent_execution_reference": null
+  },
+  "operator_peer": "REQUIRES_ENROLLED_PEER",
+  "platform_interface": "REQUIRES_REVIEW",
+  "denied_networks": [],
+  "names": {
+    "provider": [], "api_identity": [], "ui_identity": [], "host_https": [], "host_udp": []
+  },
+  "images": {
+    "api": "REQUIRES_REVIEWED_DIGEST", "ui": "REQUIRES_REVIEWED_DIGEST",
+    "gateway": "REQUIRES_REVIEWED_DIGEST", "redis": "REQUIRES_REVIEWED_DIGEST",
+    "chroma": "REQUIRES_REVIEWED_DIGEST"
+  }
+}

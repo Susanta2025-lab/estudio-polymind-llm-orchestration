@@ -1,5 +1,11 @@
 # Phase 19B bounded implementation plan
 
+Current B03 definition — 5 December 2026: the [bounded-pilot IP containment contract](../operations/phase_19_network_policy.md)
+supersedes the historical hostname/SNI contract only within the operator-approved scope.
+Offline artifacts need review and separately authorized Azure installation/validation;
+no deployed gate is PASS. WP3 is ACTIVE, WP4 is NOT_STARTED, Gate A is BLOCKED and the VM
+remains operator-reported DEALLOCATED. Earlier dated statuses below are historical.
+
 Current evidence — 3 December 2026: [actual consolidated WP2 execution closure](../codex/reports/phase_19b_wp2_actual_execution_closure.md),
 based on the supplied operator receipt and execution account, without private-artifact inspection.
 Conditional deployment procedures remain in the [27 November Gate A review](../codex/reports/phase_19b_operational_evidence_reconciliation_and_gate_a_readiness_review.md).

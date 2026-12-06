@@ -1,0 +1,32 @@
+# Offline candidate only. Install with reviewed private policy and recovery scope.
+[Unit]
+Description=PolyMind independent IP containment
+Before=docker.service polymind.service
+After=local-fs.target
+
+[Service]
+Type=exec
+User=root
+UMask=0077
+RuntimeDirectory=polymind-network
+RuntimeDirectoryMode=0700
+ExecStartPre=/usr/bin/python3 -I /usr/local/lib/polymind/network_policy.py bootstrap /etc/polymind/network-policy.json
+ExecStart=/usr/bin/python3 -I /usr/local/lib/polymind/network_policy.py watch /etc/polymind/network-policy.json
+ExecStopPost=/usr/bin/python3 -I /usr/local/lib/polymind/network_policy.py withdraw /etc/polymind/network-policy.json
+Restart=on-failure
+RestartSec=2
+TimeoutStartSec=30
+TimeoutStopSec=15
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_NETLINK
+CapabilityBoundingSet=CAP_NET_ADMIN
+StandardOutput=journal
+StandardError=journal
+LogRateLimitIntervalSec=30s
+LogRateLimitBurst=10
+
+[Install]
+WantedBy=multi-user.target

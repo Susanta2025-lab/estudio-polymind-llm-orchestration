@@ -1,5 +1,10 @@
 # Phase 19 private VM foundation — offline operations
 
+5 December B03 update: use the [bounded-pilot IP containment contract and candidate procedure](phase_19_network_policy.md).
+The updated Compose/application unit requires the independent host network guard. Offline
+tests do not establish Azure readiness. WP3 remains ACTIVE, B03 UNRESOLVED and Gate A BLOCKED;
+the VM remains operator-reported DEALLOCATED. Earlier dated procedures remain conditional.
+
 30 November current evidence: all three runtime enrollment/owner-bound preparation stages
 are COMPLETE. The [consolidation report](../codex/reports/phase_19b_runtime_enrollment_owner_bound_configuration_operational_evidence_consolidation.md)
 records supplied operator evidence for actual tuple/canonical owner mapping PASS, original

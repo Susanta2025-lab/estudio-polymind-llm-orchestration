@@ -1,0 +1,18 @@
+{
+  "version": "phase19-rollback/1",
+  "callback_sha256": "REQUIRES_REVIEWED_CALLBACK_SHA256",
+  "container_ids": [],
+  "audit_snapshots": {
+    "nft-before.json": "REQUIRES_SHA256",
+    "iptables-before.rules": "REQUIRES_SHA256",
+    "ip6tables-before.rules": "REQUIRES_SHA256"
+  },
+  "files": {
+    "/etc/systemd/system/docker.service.d/polymind-network.conf": {"installed_sha256": "REQUIRES_SHA256", "before_sha256": null, "snapshot": null, "before_mode": null},
+    "/etc/systemd/system/polymind.service": {"installed_sha256": "REQUIRES_SHA256", "before_sha256": "REQUIRES_SHA256", "snapshot": "before-1", "before_mode": 420},
+    "/etc/systemd/system/polymind-network.service": {"installed_sha256": "REQUIRES_SHA256", "before_sha256": null, "snapshot": null, "before_mode": null},
+    "/etc/polymind/network-policy.json": {"installed_sha256": "REQUIRES_SHA256", "before_sha256": null, "snapshot": null, "before_mode": null},
+    "/etc/polymind/compose.env": {"installed_sha256": "REQUIRES_SHA256", "before_sha256": "REQUIRES_SHA256", "snapshot": "before-4", "before_mode": 384},
+    "/opt/polymind/docker-compose.phase19.yml": {"installed_sha256": "REQUIRES_SHA256", "before_sha256": "REQUIRES_SHA256", "snapshot": "before-5", "before_mode": 420}
+  }
+}

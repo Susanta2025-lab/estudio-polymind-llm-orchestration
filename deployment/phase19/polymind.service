@@ -1,8 +1,8 @@
 # Install only after operator review. No enable/start is performed by Phase 19B.
 [Unit]
 Description=PolyMind private Documents deployment
-Requires=docker.service
-After=docker.service
+Requires=docker.service polymind-network.service
+After=docker.service polymind-network.service
 RequiresMountsFor=/srv/polymind
 ConditionPathIsMountPoint=/srv/polymind
 

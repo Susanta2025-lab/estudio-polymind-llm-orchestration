@@ -263,6 +263,31 @@ def test_chat_oidc_langgraph_stream_memory_rag_and_replay(bridge):
     assert not e['workflow'].pilot.provider.pilot_fixture if hasattr(e['workflow'].pilot.provider,'pilot_fixture') else True
 
 
+@pytest.mark.parametrize('stream', [False, True])
+@pytest.mark.parametrize(('query', 'expected'), [
+    ('calculate (2 + 3) * 4', '20'),
+    ('calculate abs(-1) + 2', 'Invalid Calculation'),
+    ('calculate 100 ** 100', 'Invalid Calculation'),
+])
+def test_chat_arithmetic_contract_across_transports(bridge, stream, query, expected):
+    e = bridge
+    response = e['client'].post('/query/stream' if stream else '/query', json={
+        'query': query, 'session_id': 'private', 'request_key': 'arithmetic-case-000001'})
+    assert response.status_code == 200
+    if stream:
+        events = [json.loads(line) for line in response.text.splitlines()]
+        assert [event['type'] for event in events] == ['metadata', 'chunk', 'done']
+        assert events[0]['route'] == 'tool'
+        assert events[1]['content'] == events[2]['response'] == expected
+    else:
+        assert response.json()['route'] == 'tool'
+        assert response.json()['response'] == expected
+    assert e['http'].calls == 0
+    history = e['client'].get('/memory/private')
+    assert history.status_code == 200
+    assert [entry['content'] for entry in history.json()['history']] == [query, expected]
+
+
 @pytest.mark.parametrize('claims',[None,{'exp':1},{'sub':'other'},{'tid':'foreign'},{'roles':['admin']},{'token_use':'id'}])
 def test_chat_identity_and_memory_denied(bridge,claims):
     e=bridge;c=e['client']

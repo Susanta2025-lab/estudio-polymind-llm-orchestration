@@ -43,6 +43,16 @@ experiments/
 # Host-custodied maintenance tools are not application-image inputs.
 maintenance/
 
+# Host firewall custody is separate from application runtime.
+deployment/phase19/network_policy.py
+deployment/phase19/network-policy.example.json
+deployment/phase19/polymind-network.service
+deployment/phase19/docker-network-policy.conf
+deployment/phase19/network_rollback.py
+deployment/phase19/network-rollback.example.json
+deployment/phase19/polymind-network-rollback.service
+deployment/phase19/polymind-network-rollback.timer
+
 # Local authorization/accounting authorities and their SQLite sidecars.
 *.sqlite
 *.sqlite-*
