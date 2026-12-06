@@ -23,7 +23,7 @@ def main():
         (args.tools, "/test-tools"), (args.dns_tools, "/dns"),
         (args.tools / "nft", "/usr/sbin/nft"), (args.dns_tools / "usr/bin/dig", "/usr/bin/dig"),
         (root / "deployment/phase19/network_policy.py", "/policy/network_policy.py"),
-        (root / "tests/integration/test_phase19_network_policy.py", "/wire/test_network_policy.py"),
+        (root / "tests/integration/test_phase19_network_policy_integration.py", "/wire/test_network_policy.py"),
     ):
         cmd += ["--mount", f"type=bind,src={source.resolve()},dst={target},readonly"]
     cmd += ["--env", "LD_LIBRARY_PATH=/test-tools:/dns/usr/lib/x86_64-linux-gnu",
