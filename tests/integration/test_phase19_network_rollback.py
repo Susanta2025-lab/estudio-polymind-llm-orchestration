@@ -10,8 +10,11 @@ import shutil
 import socket
 import stat
 import subprocess
+import threading
+import time
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 LIVE = os.environ.get("POLYMIND_ROLLBACK_FIXTURE") == "network-none"
 
@@ -58,6 +61,12 @@ class RollbackFixture(unittest.TestCase):
         spec = importlib.util.spec_from_file_location("rollback_under_test", dest)
         cls.p = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(cls.p)
+        helper = dest.with_name('network_containment.py')
+        shutil.copyfile('/policy/network_containment.py', helper)
+        helper.chmod(0o644)
+        spec = importlib.util.spec_from_file_location('containment_under_test', helper)
+        cls.c = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(cls.c)
         cls.directory = Path("/var/lib/polymind-network-rollback")
         cls.directory.chmod(0o700)
         command(["/usr/sbin/nft", "-f", "-"], 'table inet vendor_rollback_test {\n chain ownership {\n counter\n }\n}\n')
@@ -65,7 +74,12 @@ class RollbackFixture(unittest.TestCase):
     def setUp(self):
         p = self.p
         for existing in self.directory.iterdir():
-            existing.unlink()
+            if existing.is_dir():
+                shutil.rmtree(existing)
+            else:
+                existing.unlink()
+        if self.c.guard_exists():
+            command(['/usr/sbin/nft', 'delete', 'table', 'inet', self.c.TABLE])
         command(["/usr/sbin/nft", "add", "table", "inet", "polymind19"])
         command(["/usr/sbin/nft", "delete", "table", "inet", "polymind19"])
         command(["/usr/sbin/nft", "-f", "-"], f'''table inet polymind19 {{
@@ -78,8 +92,17 @@ class RollbackFixture(unittest.TestCase):
  }}
 }}
 ''')
-        self.doc = {"version": "phase19-rollback/1", "callback_sha256": p.sha(Path(p.__file__).read_bytes()),
+        self.doc = {"version": "phase19-rollback/2", "callback_sha256": p.sha(Path(p.__file__).read_bytes()),
                     "container_ids": ["a" * 64], "files": {}, "audit_snapshots": {}}
+        self.doc['containment_id'] = 'a' * 32
+        for path, key in p.PERSISTENT_CONTROLS.items():
+            target = Path(path)
+            target.parent.mkdir(parents=True, exist_ok=True)
+            if path != p.CONTAINMENT:
+                artifact = 'docker-containment.conf' if key in {'docker_gate_sha256', 'application_gate_sha256'} else 'polymind-containment-engage.service'
+                shutil.copyfile('/artifacts/' + artifact, target)
+                target.chmod(0o644)
+            self.doc[key] = p.sha(target.read_bytes())
         for i, target in enumerate(sorted(p.TARGETS)):
             path = Path(target)
             path.parent.mkdir(parents=True, exist_ok=True)
@@ -105,6 +128,7 @@ class RollbackFixture(unittest.TestCase):
             self.doc["audit_snapshots"][name] = p.sha(f.read_bytes())
         self.manifest = self.directory / "manifest.json"
         self.save()
+        self.c.prepare(self.manifest)
         self.vendor = command(["/usr/sbin/nft", "list", "table", "inet", "vendor_rollback_test"])
 
     def save(self):
@@ -121,9 +145,20 @@ class RollbackFixture(unittest.TestCase):
                 if args[0] == "/usr/sbin/nft":
                     return command(args, data)
                 if args[0] == "/usr/bin/systemctl":
+                    if args[1:3] == ['start', p.ENGAGE]:
+                        outer.c.reconcile(engage=True)
                     if args[1] == "show":
-                        return "ActiveState=" + ("active" if mode == "updater" else "inactive") + "\nMainPID=" + ("12" if mode == "updater" else "0") + "\nControlPID=0\n"
+                        live = mode == "updater" and args[2] == p.UPDATER
+                        return "ActiveState=" + ("active" if live else "inactive") + "\nMainPID=" + ("12" if live else "0") + "\nControlPID=0\nTasksCurrent=0\n"
                     return ""
+                if args[0] == '/usr/bin/python3':
+                    if args[-2] == 'check-stopped':
+                        outer.c.quiet(args[-1], self)
+                        return 'stopped'
+                    if args[-1] == 'reconcile':
+                        return outer.c.reconcile()
+                    outer.c.stopped()
+                    return 'stopped'
                 assert args[0] == "/usr/bin/docker"
                 if args[1] == "info":
                     if mode == "offline":
@@ -150,6 +185,7 @@ class RollbackFixture(unittest.TestCase):
                     self.stopped = True
                     return ""
                 raise AssertionError(args)
+        outer = self
         return Fake()
 
     def guarded(self):
@@ -159,6 +195,7 @@ class RollbackFixture(unittest.TestCase):
         run = self.fake()
         self.p.execute(self.manifest, run)
         self.assertFalse(self.guarded())
+        self.assertTrue(self.c.guard_exists())
         self.assertEqual(self.vendor, command(["/usr/sbin/nft", "list", "table", "inet", "vendor_rollback_test"]))
         for name, entry in self.doc["files"].items():
             target = Path(name)
@@ -169,7 +206,11 @@ class RollbackFixture(unittest.TestCase):
                 self.assertEqual(stat.S_IMODE(target.stat().st_mode), entry["before_mode"])
         self.assertIn(["/usr/bin/systemctl", "disable", self.p.APP], run.calls)
         self.assertTrue(any(c[0:3] == ["/usr/bin/docker", "update", "--restart=no"] for c in run.calls))
-        self.assertFalse(any(c[:2] == ["/usr/bin/systemctl", "start"] for c in run.calls))
+        # The independent containment job is now intentionally started. No
+        # application, Docker or updater start is permitted by rollback.
+        starts = [c[2:] for c in run.calls if c[:2] == ["/usr/bin/systemctl", "start"]]
+        self.assertTrue(starts)
+        self.assertTrue(all(c == [self.p.ENGAGE] for c in starts))
         self.p.execute(self.manifest, run)
         self.assertFalse(self.guarded())
 
@@ -262,6 +303,142 @@ class RollbackFixture(unittest.TestCase):
             self.assertTrue(reaches())
         finally:
             listener.close()
+
+    def test_explicit_retirement_and_repeated_cleanup_never_rearms(self):
+        run = self.fake()
+        self.p.execute(self.manifest, run)
+        self.assertTrue(self.c.guard_exists())
+        self.c.retire(run)
+        self.assertFalse(self.c.guard_exists())
+        self.assertEqual(self.c.read_state()[1]['phase'], 'retired')
+        self.c.retire(run)
+        self.assertFalse(self.c.guard_exists())
+        self.assertEqual(self.vendor, command(['/usr/sbin/nft', 'list', 'table', 'inet', 'vendor_rollback_test']))
+        result = subprocess.run(['/usr/bin/python3', '-I', self.c.__file__, 'admit'],
+                                check=False, capture_output=True, timeout=10)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertTrue(self.c.guard_exists())
+
+    def test_retirement_rejects_live_service(self):
+        self.p.execute(self.manifest, self.fake())
+        with self.assertRaises(self.c.ContainmentError):
+            self.c.retire(self.fake('updater'))
+        self.assertTrue(self.c.guard_exists())
+
+    def test_manifest_state_identity_mismatch_no_commands(self):
+        self.doc['containment_id'] = 'b' * 32
+        self.save()
+        run = self.fake()
+        with self.assertRaises(self.p.RollbackError):
+            self.p.execute(self.manifest, run)
+        self.assertEqual(run.calls, [])
+
+    def test_retirement_kernel_failure_retains_tombstone_and_guard(self):
+        run = self.fake()
+        self.p.execute(self.manifest, run)
+        def failure(args, **kwargs):
+            if args[:4] == ['/usr/sbin/nft', 'delete', 'table', 'inet']:
+                raise OSError('synthetic final cleanup interruption')
+            return run(args, **kwargs)
+        with self.assertRaises(OSError):
+            self.c.retire(failure)
+        self.assertTrue(self.c.guard_exists())
+        self.assertEqual(self.c.read_state()[1]['phase'], 'retired')
+        self.c.retire(run)
+        self.assertFalse(self.c.guard_exists())
+
+    def assert_installed_files_unchanged(self, *, except_dropin=False):
+        for name,entry in self.doc['files'].items():
+            if except_dropin and name==self.p.DROPIN:continue
+            self.assertEqual(self.p.sha(Path(name).read_bytes()),entry['installed_sha256'],name)
+
+    def test_application_stop_join_precedes_every_configuration_restore(self):
+        p=self.p
+        base=self.fake()
+        waiting,release=threading.Event(),threading.Event()
+        errors=[]
+        complete=[False]
+        def run(args,**kwargs):
+            if args[:3]==['/usr/bin/systemctl','stop',p.APP]:
+                self.assertTrue(base.stopped)  # Direct Docker stop already done.
+                waiting.set()
+                if not release.wait(5):raise AssertionError('stop-job release timeout')
+                complete[0]=True
+            if args[:3]==['/usr/bin/systemctl','show',p.APP] and not complete[0]:
+                return 'ActiveState=deactivating\nMainPID=0\nControlPID=123\nTasksCurrent=1\n'
+            if args[0]=='/usr/bin/python3' and args[-2]=='check-stopped':
+                self.c.quiet(args[-1],run)
+                return 'stopped'
+            return base(args,**kwargs)
+        def callback():
+            try:p.execute(self.manifest,run)
+            except (AssertionError,OSError,ValueError,KeyError,TypeError,subprocess.SubprocessError) as exc:errors.append(exc)
+        thread=threading.Thread(target=callback);thread.start()
+        try:
+            self.assertTrue(waiting.wait(5))
+            self.assertFalse(complete[0])
+            self.assert_installed_files_unchanged()
+            self.assertTrue(self.c.guard_exists())
+        finally:
+            release.set();thread.join(10)
+        self.assertFalse(thread.is_alive())
+        self.assertEqual(errors,[])
+        self.assertTrue(complete[0])
+        self.assertTrue(self.c.guard_exists())
+        self.assertFalse(self.guarded())  # Scoped restoration now completed.
+
+    def test_application_stop_join_timeout_retains_files_and_containment(self):
+        base=self.fake()
+        def run(args,**kwargs):
+            if args[:3]==['/usr/bin/systemctl','stop',self.p.APP]:
+                self.assertEqual(kwargs['timeout'],60)
+                raise subprocess.TimeoutExpired('synthetic application stop job',60)
+            if args[0]=='/usr/bin/python3' and args[-2:] == ['check-stopped',self.p.APP]:
+                self.c.quiet(self.p.APP, lambda _: 'ActiveState=deactivating\nMainPID=0\nControlPID=123\nTasksCurrent=1\n')
+            return base(args,**kwargs)
+        with self.assertRaises(self.p.RollbackError):self.p.execute(self.manifest,run)
+        self.assert_installed_files_unchanged()
+        self.assertTrue(self.c.guard_exists())
+        self.assertNotIn(['/usr/bin/systemctl','stop',self.p.UPDATER],base.calls)
+
+    def test_incomplete_service_proof_never_authorizes_configuration_restoration(self):
+        for unit in (self.p.APP,self.p.UPDATER):
+            for fault in ('tasks','missing','ambiguous','deactivating','query_failure'):
+                with self.subTest(unit=unit,fault=fault):
+                    self.setUp()
+                    base=self.fake()
+                    def run(args,unit=unit,fault=fault,base=base,**kwargs):
+                        if args[:3]==['/usr/bin/systemctl','show',unit]:
+                            if fault=='query_failure':raise subprocess.TimeoutExpired('synthetic proof query',8)
+                            state='deactivating' if fault=='deactivating' else 'inactive'
+                            text=f'ActiveState={state}\nMainPID=0\nControlPID=0\n'
+                            if fault!='missing':text+='TasksCurrent='+('1' if fault=='tasks' else '[notset]' if fault=='ambiguous' else '0')+'\n'
+                            return text
+                        if args[0]=='/usr/bin/python3' and args[-2]=='check-stopped':
+                            self.c.quiet(args[-1],run)
+                            return 'stopped'
+                        return base(args,**kwargs)
+                    with self.assertRaises(self.p.RollbackError):self.p.execute(self.manifest,run)
+                    self.assert_installed_files_unchanged(except_dropin=unit==self.p.UPDATER)
+                    self.assertTrue(self.c.guard_exists())
+
+    def test_runner_clips_join_timeout_to_remaining_callback_budget(self):
+        runner=self.p.Runner()
+        runner.deadline=time.monotonic()+3
+        result=subprocess.CompletedProcess([],0,stdout='')
+        with patch.object(self.p.subprocess,'run',return_value=result) as operation:
+            runner(['/usr/bin/systemctl','stop',self.p.APP],timeout=60)
+        self.assertGreater(operation.call_args.kwargs['timeout'],0)
+        self.assertLessEqual(operation.call_args.kwargs['timeout'],2)
+
+    def test_invalid_stop_proof_acknowledgement_is_rejected(self):
+        base=self.fake()
+        def run(args,**kwargs):
+            if args[0]=='/usr/bin/python3' and args[-2]=='check-stopped':return 'unknown'
+            return base(args,**kwargs)
+        with self.assertRaises(self.p.RollbackError):self.p.execute(self.manifest,run)
+        self.assert_installed_files_unchanged()
+        self.assertTrue(self.c.guard_exists())
 
 
 if __name__ == "__main__":

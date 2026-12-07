@@ -66,98 +66,162 @@ renewal on failure. Private root-only provenance lives under `/run/polymind-netw
 Kernel denial logging is rate limited to connection metadata; updater logs are fixed status
 messages. No credential, payload or DNS question logging is introduced.
 
+## Independent rollback containment
+
+`network_containment.py` owns only `inet polymind19_rollback`, independently of the
+updater's `inet polymind19`. Its terminal drops cover both directions of workload forwarding,
+existing flows, DNS and workload-to-host input on the root-controlled `pm19-*` bridges.
+Same-bridge internal IPv4 shutdown traffic remains subject to other applicable rules;
+workload IPv6 remains denied. A later accept or stale permission-set transaction cannot undo
+a terminal drop in the independent table. Root/Docker custody and reviewed bridge naming
+remain trust assumptions; this does not constrain arbitrary privileged host manipulation.
+
+Persistent state resides under root:root 0700 `/var/lib/polymind-network-rollback/containment`.
+The lock, seal and state are root:root 0600 regular single-link files. Strict schemas bind
+the deployment identity, installed helper, both admission gates and the provisioning boot.
+Exclusive preparation never overwrites an established or partial deployment. Missing,
+corrupt or incorrectly owned state cannot authorize admission. Durable filesystem intent
+and kernel installation are separate operations; success requires their acknowledgement.
+
+| Phase | Meaning |
+|---|---|
+| `ready` | Exclusively provisioned, reviewed state in the provisioning boot. |
+| `active` | Rollback containment engaged or required. |
+| `stopped` | Successful shutdown/restoration proof; independent guard retained. |
+| `retired` | Conservative retirement tombstone; normal admission remains prohibited. |
+
+There is no automatic transition back to `ready`. Any boot identity change requires
+supervised recovery and restores denial before normal workload admission, including a
+reboot before the first rollback. A reboot test can therefore terminate the usable deployment.
+Do not clear state or bypass a gate to continue acceptance testing.
+
+Install the same reviewed `docker-containment.conf`, root:root 0644, at both
+`/etc/systemd/system/docker.service.d/polymind-containment.conf` and
+`/etc/systemd/system/polymind.service.d/polymind-containment.conf`. These persistent
+`ExecStartPre` checks differ from the ordinary Docker dependency drop-in
+`docker.service.d/polymind-network.conf`. Both persistent gates survive normal restoration.
+
+The helper retries lock acquisition for up to five seconds. Ordinary contention denies the
+attempt without inventing rollback intent; it never grants admission without a state check.
+Explicit engagement that exhausts this wait attempts independent kernel denial but reports
+failure until persistent engagement can be acknowledged. External helper operations share
+an eight-second budget; callers allow 15 seconds. The independent engagement job and exit
+hooks provide recovery attempts. Filesystem persistence and an nft transaction are not atomic.
+
+All three network/rollback units retain `ProtectSystem=strict` and use the optional exact
+write path `ReadWritePaths=-/var/lib/polymind-network-rollback/containment`. This lets a
+missing directory reach the recovery helper without making its parent broadly writable.
+The helper may establish volatile denial while reporting persistent-state failure. It does
+not manufacture a fresh `ready` state. Other namespace/setup failures can still prevent
+execution. An unsatisfied callback `ConditionPathExists` skips execution and its exit hook.
+Actual PID1 behaviour remains an installation acceptance requirement.
+
 ## Future installation and rollback
 
-These are prerequisites for a separately authorized window; none were executed on Azure.
+This sequence is conditional on the operator-custodied successor procedure and supplemental
+artifact approval. It authorizes no activation, transfer, installation, signing or spending.
+Earlier procedures retain their historical scope; use this ordering for corrected controls.
 
-1. Reapprove candidate source/image, rendered Compose/environment, root program/units and
-   affected package-integrity references. Preserve accepted WP2 packages and authority state.
-   Recheck credential, source, financial and independent execution validity separately.
-   Keep execution and Chat disabled.
-   Existing WP2 environment outputs lack the new API/UI egress CIDR variables; prepare a
-   separately reviewed supplement/replacement with new integrity references, without rerunning
-   financial or credential preparation. The WP2 procedure fingerprint includes Compose but
-   is not a complete application-image or host-policy attestation.
-2. Verify actual private access, NSG/AKS isolation, Docker driver, nft support, absence of flow
-   offload, free subnets/bridge names and Compose `gw_priority` support (2.33.1 or later).
-   Preserve protected vendor rule snapshots. No broad service-tag or Internet443 fallback.
-3. Before any guard, prove fresh independent Azure Agent recovery and arrange a root-owned
-   timed rollback. Exact Agent extension/result-storage, Tailscale control/DERP, peer/UDP-port
-   and platform-interface dependencies are installation prerequisites, unverified offline.
-   Prove recovery when the updater dies and management addresses expire. Stop if dependencies
-   cannot be closed narrowly; a conditional template does not demonstrate recovery.
-4. With application workloads stopped, install reviewed root-owned code/units and a 0700
-   policy directory with a 0600 single-link non-symlink policy. The example is deliberately
-   invalid. Supply approved names, image IDs, exclusions, enrolled peer, actual interface,
-   policy validity and a shorter authorized window. Match the provider name to its separately
-   approved application endpoint; leave provider access false. Keep private records outside Git.
-5. Install `polymind-network.service`, its Docker drop-in and the updated `polymind.service`.
-   Verify dependencies before enabling. Bootstrap installs empty default deny before Docker;
-   missing DNS or workload identities cannot open a startup interval. Validate actual DNS
-   separation, then start disabled services. Cancel timed rollback only after fresh SSH and
-   independent recovery pass. A provider lane still needs separate execution authorization.
-6. At cutoff, stop application services, withdraw sets and deallocate under the separate
-   operational authorization. Policy expiry does not deallocate the VM or settle costs.
+1. Review the corrected host-control identities, both gates, rollback v2 requirements and
+   changed documentation. Preserve unrelated accepted image, credential, source and financial
+   approvals within their validity. Complete the manual Git checkpoint and exact-commit CI,
+   then obtain separate A1/A2 scope, UTC cutoff, cost and recovery authorization.
+2. Before enforcement, verify fresh independent Azure Agent/root recovery, pinned private
+   SSH access, narrow management/platform dependencies, routes, free bridge/CIDR allocations,
+   Docker driver, nft support, no offload, DNS tools, storage, clock and Compose support.
+   Preflight complete service-stop proof on the actual systemd/cgroup implementation.
+   Require `inactive`/`failed`, `MainPID=0`, `ControlPID=0`, `TasksCurrent=0`; missing or unknown
+   task counts are a STOP condition, including `[notset]`, `[not set]`, `n/a` and `infinity`.
+   Test missing-state recovery only through a separately reviewed isolated negative-test
+   procedure; never delete established containment state to reproduce it.
+3. Transfer only separately approved artifacts through the private authenticated route.
+   Verify archive and destination image identity mapping, source continuity and installed
+   helper hashes. Use the approved vendor-pinned Compose attachment; repository template tags
+   alone are not runtime image identity proof. The archive and historical layers remain
+   restricted, including contents hidden from the effective filesystem. Do not publish the
+   archive or transfer the complete private evidence directory.
+4. Keep application workloads and dedicated Docker/socket admission stopped and inhibited
+   during installation. Verify no unrelated Docker workloads or automatic start source can
+   interfere. Capture the six allowlisted before-states and audit-only vendor snapshots.
+   Install the reviewed controllers, units, both persistent gates and private configuration
+   without starting services. The ordinary Docker dependency must be absent in the first-install
+   before-state; an existing dependency or established containment requires separate recovery.
+5. Assemble the actual rollback v2 manifest with current callback/helper/engagement-unit/gate
+   hashes, six installed hashes, protected snapshots, audit hashes and actual container inventory.
+   Exclusively prepare containment from that reviewed manifest; verify its seal/state and gate
+   identities. Only then can callback `check` validate its seal-dependent binding. Approve and
+   arm the absolute rollback timer before ordinary firewall bootstrap or workload admission.
+   Do not infer permission from a template, an empty directory or a self-consistent old manifest.
+6. Verify timer conditions, next trigger and independent recovery. Start the network service
+   before releasing Docker admission; it installs empty default deny before Docker. Require
+   correct ready-state gate checks and current DNS/profile/attribution proof before any disabled
+   application startup. Keep provider false, independent execution reference null, Chat and
+   execution disabled. Populate API/UI CIDRs and old environment fields only through separately
+   reviewed configuration; no broad DNS, HTTPS, private-network or service-tag fallback.
+7. Complete nonterminal acceptance first: workload attribution/recreation, IP/port separation,
+   provider denial, expiry, management and ordinary restart behaviour. Schedule terminal rollback
+   and reboot checks explicitly. A retained-guard reboot and a ready-state reboot are different
+   evidence; completing one does not prove the other. Further workload testing after a terminal
+   transition can require fresh authorized provisioning. Never automatically reset state.
+8. Begin closure early enough to prove shutdown, preserve evidence and achieve verified VM
+   deallocation by the hard cutoff. The final 30 minutes of the maximum 150-minute allocation
+   are reserved for closure/contingency. Kernel expiry and rollback do not deallocate the VM,
+   settle charges or extend other approvals. Keep the independent guard through normal closure.
 
-Rollback uses the independent root-only `network_rollback.py`, service and timer under
-`deployment/phase19`. Install the callback under root custody, outside the application image,
-with a 0700 snapshot directory and a 0600 manifest derived from the deliberately invalid
-`network-rollback.example.json`. Record callback identity, protected before-state snapshots,
-exact installed hashes, captured container IDs and audit-only vendor-rule snapshots. The
-allowlist covers only PolyMind units/drop-in, Compose/environment and network policy; never
-credentials, authorities, Tailscale or Azure files. `check` validates custody and hashes without
-changing services or rules. Arm only after it passes, before the first enforcement change.
+The callback starts the independent engagement job and requires containment acknowledgement
+before withdrawing application sets. Host HTTPS/UDP profiles are not initially flushed.
+It masks/disables application startup, requests asynchronous application stop, validates Docker
+inventory/ownership, suppresses restart policies, and stops/verifies containers. It then joins
+the application stop job synchronously and obtains the shared complete service proof **before
+any restoration**, including files used by Compose `ExecStop`.
 
-The timer defaults to ten minutes after activation. For reboot acceptance, install a separately
-reviewed private timer drop-in clearing `OnActiveSec`, setting an absolute approved UTC
-`OnCalendar` deadline and `Persistent=true`. Reboot must not extend the deadline. The callback
-timer uses explicit local-filesystem/shutdown ordering without automatic time-sync waits;
-trusted PHC0/UTC correctness remains a prerequisite. The callback
-has a 180-second command budget and a 210-second service timeout. It has no SSH, network,
-Docker-service or updater startup dependency; Docker control uses the local Unix socket.
+After that proof it restores only the ordinary Docker dependency and reloads the graph before
+stopping/proving the updater. It repeats application withdrawal, restores the remaining reviewed
+files, and rechecks workload inventory and application stop proof. Only then may it remove
+`inet polymind19` and record `stopped`. `inet polymind19_rollback`, persistent state and both
+gates remain. Normal success never restarts applications or clears containment.
 
-The callback masks/disables application startup, disables project-container restart policies,
-stops and verifies all selected workloads (including PID/restarting state), then removes the
-owned Docker dependency before stopping/verifying the updater. It withdraws the owned timed
-sets, restores only hash-verified PolyMind before-state files, and removes only the owned
-`inet polymind19` table after stop proof. Runtime masks remain and the application stays
-disabled. Vendor snapshots are audit evidence and are never globally replayed. Docker,
-Tailscale and Azure-owned rule tables are preserved. No application restart is performed.
+The callback retains its 180-second command budget and 210-second service start timeout.
+Its synchronous stop has a 60-second ceiling clipped to the remaining total; it is not another
+unconditional 90-second wait. Incomplete proof preserves containment and files not yet eligible
+for restoration. The failure path requests updater stop only after complete application proof,
+avoiding a Docker dependency cascade while shutdown still needs its daemon/configuration.
+Unknown ownership, recreation, failed restoration or unavailable Docker requires independent
+recovery. Vendor snapshots are never globally replayed.
 
-If the local Docker daemon is unavailable, ownership/stop/restart-disable proof fails, new
-workloads appear, snapshots change, or the updater cannot be stopped, retain the guard and
-use independent recovery. The callback does not detach Docker's guard dependency or start
-an unavailable daemon without workload stop proof. At error it attempts updater stop and
-set withdrawal; it never deliberately removes the owned guard on the error path. Local
-service/kernel control failure may require the separately proven recovery authority.
-Verify private access and retain protected incident/update metadata.
-During normal operation, loss of the required guard service also stops dependent Docker and
-application services; kernel rules remain installed. Treat that event as a supervised recovery,
-not an automatic application restart. The dedicated host must have no unrelated Docker workloads.
+The source timer's relative ten-minute default is not an approved installed deadline. The
+private override must clear `OnActiveSec`, set the approved absolute UTC `OnCalendar` and
+`Persistent=true`; reboot must not extend it. Keep the original deadline during acceptance.
+Independent engagement has 30-second start/15-second stop limits; the callback exit hook has
+15 seconds. Budget for failed jobs and independent recovery, not just normal callback duration.
+
+Explicit retirement is separate from rollback: it requires the completed state, stopped
+application/updater/engagement/callback/Docker services with complete zero-task proof, inactive
+Docker socket, no `pm19-*` interfaces and intact persistent gates. It retains a retired tombstone
+and never reopens admission. It is not required for normal deallocation and needs separate
+applicable authorization. Do not remove the last barrier to force a successful acceptance.
+
+Management must be verified in each state. The independent guard adds no host OUTPUT
+exceptions; existing host policy governs management before restoration. Removing the ordinary
+table changes that boundary to the restored/vendor rules, so identical management restrictions
+must not be assumed. Preserve narrow private access and independent Agent recovery throughout.
 
 ## Verification boundaries
 
-The opt-in wire tests run in a cached maintenance image with `--network none`, child network
-namespaces, synthetic DNS/origins and read-only public source/tool mounts. Only the fixture
-receives NET_ADMIN, SYS_ADMIN (child namespaces) and NET_BIND_SERVICE (mock ports). Application
-privileges are unchanged. No host firewall or existing Docker network is modified.
-`maintenance/phase19/run_network_verification.py` accepts explicit cached tools/image and
-performs no downloads or installations.
+Offline verification uses cached network-none maintenance fixtures, synthetic endpoints,
+read-only source mounts and bounded temporary namespaces. Existing fixture-only capabilities
+are NET_ADMIN, SYS_ADMIN (child namespaces), NET_BIND_SERVICE (mock ports) and CHOWN (negative
+custody tests). No application privilege or host firewall change follows from these tests.
+The verification runners perform no downloads or installations.
 
-Wire coverage includes separation, initial provider denial, direct sockets, internal paths,
-wrong bridge/MAC/source and readdressing, host/metadata isolation, DNS/DoT/QUIC/IPv6 paths,
-CNAME rotation, overlap/failure, updater death, relative/absolute expiry, established-flow
-revocation, repeated bootstrap, vendor-chain preservation and scoped rollback. Topology
-validation uses synthetic Docker records. These fixtures do not prove production Docker
-identity, Azure connectivity/recovery, reboot ordering or Tailscale restart behavior.
+Coverage includes original policy/expiry/attribution cases, stale and late updater commits,
+established-flow denial, interrupted callbacks, state custody, bootstrap/reboot models,
+workload recreation, scoped cleanup, bounded real flock contention and missing-state recovery.
+Rollback tests execute nft/file behaviour with synthetic Docker/systemd replies. Collection
+is distinct from execution; independent static review is distinct from test execution.
 
-B03 operational acceptance requires actual reviewed containers and recreation, images/mounts,
-both IP families and alternate routes, allowed/denied destinations, real TTLs and separation,
-updater/Docker/Tailscale restart, established-flow expiry, disabled provider lane, private UI/SSH,
-Agent recovery, targeted reboot ordering and scoped rollback. Keep Gate A blocked on failure.
-
-Focused rollback checks use `maintenance/phase19/run_rollback_verification.py` with the cached
-maintenance image/tools and a disposable network-none namespace. Snapshot/file/nft behavior
-is executable; Docker/systemd state is synthetic. They do not prove real guest stop state,
-timer firing, persistence or recovery. Actual arming, cancellation, updater failure, Docker
-availability and reboot/cutoff behavior remain mandatory operational acceptance checks.
+Actual Azure acceptance still requires real systemd namespace/hook/task-accounting behaviour,
+Docker identities and stop jobs, both gate admissions, absolute timer/reboot persistence,
+real DNS TTLs and address disjointness, narrow management and independent Agent recovery.
+A supported procedure or passing fixture does not establish those operational facts.
+B03 remains UNRESOLVED; Gate A remains BLOCKED until separately authorized acceptance.

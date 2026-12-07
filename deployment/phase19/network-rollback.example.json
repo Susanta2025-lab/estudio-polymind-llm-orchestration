@@ -1,5 +1,10 @@
 {
-  "version": "phase19-rollback/1",
+  "version": "phase19-rollback/2",
+  "containment_id": "REQUIRES_REVIEWED_32_HEX_DEPLOYMENT_ID",
+  "containment_sha256": "REQUIRES_REVIEWED_CONTAINMENT_SHA256",
+  "containment_service_sha256": "REQUIRES_REVIEWED_SERVICE_SHA256",
+  "docker_gate_sha256": "REQUIRES_REVIEWED_DOCKER_GATE_SHA256",
+  "application_gate_sha256": "REQUIRES_REVIEWED_APPLICATION_GATE_SHA256",
   "callback_sha256": "REQUIRES_REVIEWED_CALLBACK_SHA256",
   "container_ids": [],
   "audit_snapshots": {

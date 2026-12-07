@@ -27,6 +27,15 @@ TARGETS = {
 }
 SETS = {"provider", "api_identity", "ui_identity", "host_https", "host_udp",
         "api_binding", "ui_binding", "api_return", "ui_return", "gateway"}
+APP_SETS = SETS - {"host_https", "host_udp"}
+CONTAINMENT = "/usr/local/lib/polymind/network_containment.py"
+ENGAGE = "polymind-containment-engage.service"
+PERSISTENT_CONTROLS = {
+    CONTAINMENT: "containment_sha256",
+    "/etc/systemd/system/polymind-containment-engage.service": "containment_service_sha256",
+    "/etc/systemd/system/docker.service.d/polymind-containment.conf": "docker_gate_sha256",
+    "/etc/systemd/system/polymind.service.d/polymind-containment.conf": "application_gate_sha256",
+}
 LOCK = Path("/run/polymind-network-rollback/lock")
 LIMIT = 1024 * 1024
 
@@ -65,8 +74,16 @@ def current(path):
 def load(path):
     path = Path(path)
     data = json.loads(trusted(path, private=True))
-    if data.get("version") != "phase19-rollback/1" or set(data["files"]) != TARGETS:
+    if data.get("version") != "phase19-rollback/2" or set(data["files"]) != TARGETS:
         raise RollbackError("manifest inventory")
+    if not re.fullmatch(r"[0-9a-f]{32}", data["containment_id"]):
+        raise RollbackError("containment identity")
+    for name, key in PERSISTENT_CONTROLS.items():
+        if sha(trusted(name)) != data[key]:
+            raise RollbackError("persistent control identity")
+    seal = json.loads(trusted('/var/lib/polymind-network-rollback/containment/seal.json', private=True))
+    if seal['id'] != data['containment_id']:
+        raise RollbackError('containment belongs to another deployment')
     if sha(trusted(Path(__file__))) != data["callback_sha256"]:
         raise RollbackError("callback identity")
     ids = data["container_ids"]
@@ -136,7 +153,7 @@ def withdraw(run):
     sets = table(run)
     if sets:
         run(["/usr/sbin/nft", "-f", "-"], data="".join(
-            f"flush set inet {TABLE} {name}\n" for name in sorted(sets)))
+            f"flush set inet {TABLE} {name}\n" for name in sorted(sets & APP_SETS)))
     return sets is not None
 
 
@@ -195,7 +212,20 @@ def inspect(run, cid):
     return state
 
 
+def service_stopped(run, unit):
+    # Share the exact conservative proof used by explicit guard retirement.
+    result = run(["/usr/bin/python3", "-I", CONTAINMENT, "check-stopped", unit], timeout=15)
+    if result.strip() != "stopped":
+        raise RollbackError("service stop not established")
+
+
 def rollback(manifest, directory, run):
+    # PID1 owns this separate job: killing the caller does not cancel it. A
+    # successful return includes durable intent and acknowledged kernel denial.
+    run(["/usr/bin/systemctl", "start", ENGAGE], timeout=35)
+    phase = run(["/usr/bin/python3", "-I", CONTAINMENT, "reconcile"], timeout=15).strip()
+    if phase not in {"active", "stopped"}:
+        raise RollbackError("containment not established")
     withdraw(run)
     run(["/usr/bin/systemctl", "mask", "--runtime", APP, UPDATER])
     run(["/usr/bin/systemctl", "disable", APP])
@@ -218,21 +248,32 @@ def rollback(manifest, directory, run):
         state = inspect(run, cid)
         if state["running"] or state["restarting"] or state["pid"] != 0 or state["restart_policy"] != "no":
             raise RollbackError("workload stop not established")
+    # Join the earlier stop job before restoring anything ExecStop can still
+    # read. Runner clips this ceiling to the remaining 180-second total budget;
+    # it is not a second unconditional 90-second wait. Docker/updater stay up.
+    run(["/usr/bin/systemctl", "stop", APP], timeout=60)
+    service_stopped(run, APP)
     restore(DROPIN, manifest, directory)
     run(["/usr/bin/systemctl", "daemon-reload"])
     run(["/usr/bin/systemctl", "stop", UPDATER], timeout=20)
-    state = dict(line.split("=", 1) for line in run([
-        "/usr/bin/systemctl", "show", UPDATER, "--property=ActiveState,MainPID,ControlPID"
-    ]).splitlines() if "=" in line)
-    if state.get("ActiveState") not in {"inactive", "failed"} or state.get("MainPID") != "0" or state.get("ControlPID") != "0":
-        raise RollbackError("updater stop not established")
+    service_stopped(run, UPDATER)
     withdraw(run)
     # Restore only reviewed PolyMind files; never replay global firewall snapshots.
     for path in sorted(TARGETS - {DROPIN}):
         restore(path, manifest, directory)
     run(["/usr/bin/systemctl", "daemon-reload"])
+    # Recheck after restoration; the independent guard remains even if another
+    # workload appeared after the earlier inventory/stop proof.
+    if project_ids(run) - selected:
+        raise RollbackError("workload recreation before completion")
+    for cid in project_ids(run):
+        state = inspect(run, cid)
+        if state["running"] or state["restarting"] or state["pid"] or state["restart_policy"] != "no":
+            raise RollbackError("stop proof invalidated")
+    service_stopped(run, APP)
     if table(run) is not None:
         run(["/usr/sbin/nft", "delete", "table", "inet", TABLE])
+    run(["/usr/bin/python3", "-I", CONTAINMENT, "stopped"])
 
 
 def execute(path, run=None):
@@ -242,8 +283,11 @@ def execute(path, run=None):
         rollback(manifest, Path(path).parent, runner)
     except (RollbackError, OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError):
         try:
+            # Do not cascade through Docker's dependency while application
+            # ExecStop may still be using its daemon and configuration files.
+            service_stopped(runner, APP)
             runner(["/usr/bin/systemctl", "stop", UPDATER], timeout=20)
-        except (RollbackError, OSError, subprocess.SubprocessError):
+        except (RollbackError, OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError):
             pass
         try:
             withdraw(runner)
@@ -275,7 +319,7 @@ def main():
                     raise RollbackError("lock identity")
                 fcntl.flock(stream, fcntl.LOCK_EX | fcntl.LOCK_NB)
                 execute(args.manifest)
-            print("rollback: complete; application remains stopped")
+            print("rollback: complete; application stopped; independent containment retained")
     except (RollbackError, OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError):
         raise SystemExit("rollback: denied; retain enforcement and use independent recovery") from None
 

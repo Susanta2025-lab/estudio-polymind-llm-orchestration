@@ -34,6 +34,13 @@ MAX_AGE = 60
 APPLY_MARGIN = 10  # Greater than the bounded nft subprocess runtime (8 seconds).
 DNS = "168.63.129.16"
 PROVENANCE = Path("/run/polymind-network/provenance.json")
+CONTAINMENT = "/usr/local/lib/polymind/network_containment.py"
+APPLICATION_SETS = {"provider", "api_identity", "ui_identity", "api_binding", "ui_binding",
+                    "api_return", "ui_return", "gateway"}
+
+
+def containment_phase():
+    return command(["/usr/bin/python3", "-I", CONTAINMENT, "reconcile"], timeout=15).strip()
 
 
 class PolicyError(ValueError):
@@ -463,6 +470,7 @@ def main():
         raise SystemExit("root custody required")
     try:
         doc = private_json(args.policy)
+        containment_phase()  # Restore independent denial before ordinary bootstrap.
         if args.action == "bootstrap":
             bootstrap(doc)
         elif args.action == "withdraw":
@@ -483,6 +491,9 @@ def main():
                     provenance["deadlines"] = entries.deadlines
                     # Custody/write failure must happen before permissions change.
                     record_provenance(provenance)
+                    if containment_phase() != "ready":
+                        for key in APPLICATION_SETS:
+                            entries[key] = []
                     nft(replace_sets(entries))
                     print("network-policy: update completed", flush=True)
                 except (PolicyError, ValueError, KeyError, OSError, subprocess.SubprocessError):

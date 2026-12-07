@@ -21,9 +21,11 @@ def main():
         cmd += ["--tmpfs", path + ":rw,noexec,nosuid,nodev,mode=" + mode]
     for src, dst in ((args.tools, "/test-tools"), (args.tools / "nft", "/usr/sbin/nft"),
                      (root / "deployment/phase19/network_rollback.py", "/policy/network_rollback.py"),
+                     (root / "deployment/phase19/network_containment.py", "/policy/network_containment.py"),
                      (root / "tests/integration/test_phase19_network_rollback.py", "/test_rollback.py")):
         cmd += ["--mount", f"type=bind,src={src.resolve()},dst={dst},readonly"]
-    for artifact in ("polymind-network-rollback.service", "polymind-network-rollback.timer", "network-rollback.example.json"):
+    for artifact in ("polymind-network-rollback.service", "polymind-network-rollback.timer", "network-rollback.example.json",
+                     "polymind-containment-engage.service", "docker-containment.conf"):
         src = root / "deployment/phase19" / artifact
         cmd += ["--mount", f"type=bind,src={src},dst=/artifacts/{artifact},readonly"]
     cmd += ["--env", "LD_LIBRARY_PATH=/test-tools", "--env", "POLYMIND_ROLLBACK_FIXTURE=network-none",

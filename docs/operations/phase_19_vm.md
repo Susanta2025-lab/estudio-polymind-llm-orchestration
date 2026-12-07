@@ -1,9 +1,16 @@
 # Phase 19 private VM foundation — offline operations
 
-5 December B03 update: use the [bounded-pilot IP containment contract and candidate procedure](phase_19_network_policy.md).
-The updated Compose/application unit requires the independent host network guard. Offline
-tests do not establish Azure readiness. WP3 remains ACTIVE, B03 UNRESOLVED and Gate A BLOCKED;
-the VM remains operator-reported DEALLOCATED. Earlier dated procedures remain conditional.
+Current B03 update: use the [bounded-pilot network and corrected rollback procedure](phase_19_network_policy.md).
+The updater policy and persistent rollback barrier have separate ownership. Both Docker and
+application admission gates are required; normal rollback retains containment, and a reboot
+requires supervised recovery rather than automatic workload resumption. Complete service stop
+proof precedes restoration. Corrected host artifacts need supplemental approval, a manual Git
+checkpoint and exact-commit CI before separate A1/A2 installation authorization. Actual PID1,
+Docker, timer and management recovery acceptance remains pending. Offline tests do not establish
+Azure readiness. WP3 remains ACTIVE, B03 UNRESOLVED, WP4 NOT_STARTED and Gate A BLOCKED; the VM
+remains operator-reported DEALLOCATED. Earlier dated procedures remain historical/conditional.
+Historical resource and identity values below are placeholders; use current approved
+operator-custodied records for actual operational inputs.
 
 30 November current evidence: all three runtime enrollment/owner-bound preparation stages
 are COMPLETE. The [consolidation report](../codex/reports/phase_19b_runtime_enrollment_owner_bound_configuration_operational_evidence_consolidation.md)
@@ -374,7 +381,7 @@ independent approval before its affected action; this correction authorizes no l
 
 ## 24 November 2026 — Post-provisioning verification finding
 
-The operator subsequently provisioned `vm-epolymind-dev` in `rg-epolymind`, Spain Central.
+The operator subsequently provisioned `<APPROVED_VM_NAME>` in `<APPROVED_RESOURCE_GROUP>`, with region held in the approved inventory.
 The [post-provisioning report](../codex/reports/phase_19b_post_vm_creation_verification.md)
 records actual Azure and guest evidence separately from the earlier offline assessments.
 Verified: no VM public IP, Trusted Launch/Secure Boot/vTPM, two attached 64-GiB Standard
@@ -436,7 +443,7 @@ validation and network-disabled CPU embedding/reranking PASS. SSH, tailscaled an
 were active after reboot. The VM was subsequently **reported deallocated**. Its actual
 current Azure power state, full outbound controls and ongoing charges were not queried.
 
-The authoritative filesystem UUID is **`c95e5fce-443b-4d90-9160-8b67758f12d9`**, mounted at
+The authoritative filesystem UUID is **`<APPROVED_DATA_FILESYSTEM_UUID>`**, mounted at
 `/srv/polymind`. `/dev/sda` and `/dev/sdb` changed across lifecycle operations. **Do not format,
 partition or initialize this disk again.** Verify UUID/target/filesystem and numeric owners
 before future use. Reported directories: operator 10001:10001, Redis 999:999, Chroma
@@ -601,18 +608,18 @@ The container listens on its own interface; Docker publishes it only on VM loopb
 
 ### Gate A — Current identity and configuration evidence
 
-Operator-reported on 25 November: API `estudio-polymind-api-dev`, application/client UUID
-`5aa70f9d-9f9e-4b5b-972b-698d4d68105e`, Application ID URI
-`api://5aa70f9d-9f9e-4b5b-972b-698d4d68105e`, service principal object UUID
-`046ce5b0-897c-4289-ad86-e403ac6b6e20`, single tenant `AzureADMyOrg`, delegated
+Operator-reported on 25 November: API `<APPROVED_API_REGISTRATION_NAME>`, application/client UUID
+`<APPROVED_API_APPLICATION_ID>`, Application ID URI
+`api://<APPROVED_API_APPLICATION_ID>`, service principal object UUID
+`<APPROVED_SERVICE_PRINCIPAL_ID>`, single tenant `AzureADMyOrg`, delegated
 `access_as_user`. Enabled user role `PolyMind.L1Operator` has UUID
-`e34bc374-42ff-4a6a-87e2-007b8cc788b3`. Exactly one role assignment was reported: principal
+`<APPROVED_OPERATOR_ROLE_ID>`. Exactly one role assignment was reported: principal
 type User, principal UUID matched the signed-in operator's directory object, role UUID matched
 that enabled role. This is **OPERATOR_REPORTED_PASS at configuration level only**.
 No real browser login or API access-token validation follows from it.
 
-Existing reported inventory contains API and `estudio-polymind-cli-dev`; the dedicated
-`estudio-polymind-streamlit-dev` is absent. Do not modify the API or CLI registrations.
+Existing reported inventory contains API and `<APPROVED_NATIVE_CLIENT_REGISTRATION_NAME>`; the dedicated
+`<APPROVED_UI_REGISTRATION_NAME>` is absent. Do not modify the API or CLI registrations.
 Tenant UUID and browser client UUID remain operator-supplied, not invented here.
 
 | Gate A item | Current state |
@@ -641,7 +648,7 @@ placeholder. Structural TOML parsing and Streamlit's key-presence checks do not 
 identifiers, secrets, consent or operational readiness.
 
 The environment-specific delegated scope is
-`api://5aa70f9d-9f9e-4b5b-972b-698d4d68105e/access_as_user`.
+`api://<APPROVED_API_APPLICATION_ID>/access_as_user`.
 The API audience is the bare API UUID; the browser client UUID is a separate application.
 Tenant-specific discovery is
 `https://login.microsoftonline.com/<TENANT_UUID>/v2.0/.well-known/openid-configuration`.
@@ -688,8 +695,8 @@ and [delegated permissions](https://learn.microsoft.com/en-us/cli/azure/ad/app/p
 
    ```bash
    az account show --query '{tenantId:tenantId}' -o json
-   az ad app list --filter "displayName eq 'estudio-polymind-streamlit-dev'" --query '[].{id:id,appId:appId,displayName:displayName}' -o json
-   az ad sp list --filter "displayName eq 'estudio-polymind-streamlit-dev'" --query '[].{id:id,appId:appId,displayName:displayName}' -o json
+   az ad app list --filter "displayName eq '<APPROVED_UI_REGISTRATION_NAME>'" --query '[].{id:id,appId:appId,displayName:displayName}' -o json
+   az ad sp list --filter "displayName eq '<APPROVED_UI_REGISTRATION_NAME>'" --query '[].{id:id,appId:appId,displayName:displayName}' -o json
    ```
 
 2. Discover the API scope UUID; it is **not** the app-role UUID. Verify exactly one enabled
@@ -697,7 +704,7 @@ and [delegated permissions](https://learn.microsoft.com/en-us/cli/azure/ad/app/p
    Do not repair the API registration as part of browser registration without separate review.
 
    ```bash
-   PHASE19_API_CLIENT='5aa70f9d-9f9e-4b5b-972b-698d4d68105e'
+   PHASE19_API_CLIENT='<APPROVED_API_APPLICATION_ID>'
    az ad app show --id "$PHASE19_API_CLIENT" --query '{appId:appId,audience:signInAudience,uris:identifierUris,tokenVersion:api.requestedAccessTokenVersion,scopes:api.oauth2PermissionScopes}' -o json
    # Set only the discovered, reviewed enabled scope UUID:
    PHASE19_API_SCOPE_UUID='<DISCOVERED_ACCESS_AS_USER_SCOPE_UUID>'
@@ -708,7 +715,7 @@ and [delegated permissions](https://learn.microsoft.com/en-us/cli/azure/ad/app/p
    grants, public-client fallback or client-credentials API permission is required.
 
    ```bash
-   az ad app create --display-name estudio-polymind-streamlit-dev --sign-in-audience AzureADMyOrg --web-redirect-uris 'https://polymind.test:9443/oauth2callback' --enable-access-token-issuance false --enable-id-token-issuance false --is-fallback-public-client false --query '{id:id,appId:appId,displayName:displayName}' -o json
+   az ad app create --display-name <APPROVED_UI_REGISTRATION_NAME> --sign-in-audience AzureADMyOrg --web-redirect-uris 'https://polymind.test:9443/oauth2callback' --enable-access-token-issuance false --enable-id-token-issuance false --is-fallback-public-client false --query '{id:id,appId:appId,displayName:displayName}' -o json
    # Copy the returned non-secret appId after review:
    PHASE19_BROWSER_CLIENT='<RETURNED_BROWSER_APP_UUID>'
    ```
@@ -796,9 +803,9 @@ Require resolution only to `127.0.0.1` and the port to be free before forwarding
 identify the owner; do not kill an unrelated listener or change the selected port silently.
 `nslookup` queries DNS directly and is not proof of Windows hosts-file resolution.
 
-Historical repair records identify user `polymindadmin`, a Windows key
-`$env:USERPROFILE\.ssh\id_ed25519_polymind_azure`, and VM Ed25519 public host fingerprint
-`SHA256:tGW/X/urHlViBMqFsJtgeVgrnt2xZxup3Duw/jN6vHg`. The recorded `100.108.249.65` is
+Historical repair records identify user `<APPROVED_VM_ACCOUNT>`, a Windows key
+`<APPROVED_WINDOWS_SSH_KEY_PATH>`, and VM Ed25519 public host fingerprint
+`<APPROVED_ED25519_HOST_FINGERPRINT>`. The recorded `<APPROVED_OPERATOR_TAILSCALE_IP>` is
 **the Windows operator device**, not a VM target. No authoritative final VM tail IP/alias
 was located; keep the target placeholder until reconfirmed by the operator. Verify the
 existing known_hosts entry/fingerprint through the approved independent record before SSH;
@@ -806,9 +813,9 @@ never trust a fresh `ssh-keyscan` alone or accept an unexpected key change. Chec
 known_hosts as well as any historical WSL entry: they are different files.
 
 ```powershell
-$Phase19VmTarget = 'polymindadmin@<VERIFIED_VM_TAILSCALE_IP_OR_APPROVED_SSH_ALIAS>'
+$Phase19VmTarget = '<APPROVED_VM_ACCOUNT>@<VERIFIED_VM_TAILSCALE_IP_OR_APPROVED_SSH_ALIAS>'
 # Foreground Windows ssh.exe; all placeholders must be resolved before execution.
-ssh.exe -N -T -o ExitOnForwardFailure=yes -o StrictHostKeyChecking=yes -o IdentitiesOnly=yes -i "$env:USERPROFILE\.ssh\id_ed25519_polymind_azure" -L 127.0.0.1:9443:127.0.0.1:9443 $Phase19VmTarget
+ssh.exe -N -T -o ExitOnForwardFailure=yes -o StrictHostKeyChecking=yes -o IdentitiesOnly=yes -i "<APPROVED_WINDOWS_SSH_KEY_PATH>" -L 127.0.0.1:9443:127.0.0.1:9443 $Phase19VmTarget
 ```
 
 Once later-authorized gateway startup, trusted TLS and tunnel are ready, open

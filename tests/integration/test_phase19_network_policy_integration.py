@@ -9,6 +9,7 @@ Docker identity, Azure recovery or installation. Default execution skips wire te
 import ctypes
 import json
 import os
+import shutil
 import socket
 import struct
 import subprocess
@@ -191,6 +192,28 @@ class WirePolicy(unittest.TestCase):
         sys.path.insert(0, "/policy")
         import network_policy
         cls.p = network_policy
+        helper = Path('/usr/local/lib/polymind/network_containment.py')
+        shutil.copyfile('/policy/network_containment.py', helper)
+        helper.chmod(0o644)
+        gate = Path('/etc/systemd/system/docker.service.d/polymind-containment.conf')
+        gate.parent.mkdir(parents=True, exist_ok=True)
+        gate.write_text('synthetic admission identity\n')
+        gate.chmod(0o644)
+        app_gate = Path('/etc/systemd/system/polymind.service.d/polymind-containment.conf')
+        app_gate.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(gate, app_gate)
+        app_gate.chmod(0o644)
+        import importlib.util
+        spec = importlib.util.spec_from_file_location('fixture_containment', helper)
+        cls.c = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(cls.c)
+        manifest = Path('/var/lib/polymind-network-rollback/fixture-manifest.json')
+        manifest.write_text(json.dumps({"version": 'phase19-rollback/2', "containment_id": 'a'*32,
+            "containment_sha256": cls.c.digest(helper.read_bytes()), "docker_gate_sha256": cls.c.digest(gate.read_bytes()),
+            "application_gate_sha256": cls.c.digest(app_gate.read_bytes())}))
+        manifest.chmod(0o600)
+        cls.containment_manifest = manifest
+        cls.c.prepare(manifest)
         # Refuse attached networks before any mutation; never use a host namespace.
         assert Path("/.dockerenv").exists()
         initial = json.loads(shell(IP, "-j", "link"))
@@ -319,6 +342,11 @@ class WirePolicy(unittest.TestCase):
             cls.host_listener.close()
 
     def setUp(self):
+        if self.c.guard_exists():
+            shell('/usr/sbin/nft', 'delete', 'table', 'inet', self.c.TABLE)
+        if self.c.DIRECTORY.exists():
+            shutil.rmtree(self.c.DIRECTORY)
+        self.c.prepare(self.containment_manifest)
         self.install()
 
     def install(self, provider=False, ttl=30, bound=None):
@@ -500,6 +528,530 @@ class WirePolicy(unittest.TestCase):
         self.probe("api", IA, False)
         listing = shell("/usr/sbin/nft", "list", "set", "inet", "polymind19", "api_identity")
         self.assertIn(IA, listing)  # Relative timeout is still live; absolute guard denies.
+
+    def stale_script(self):
+        entries = {'api_identity': [(IA, 45)], 'ui_identity': [(IU, 45)]}
+        entries.update({key: [(value, 45)] for key, value in self.bound.items()})
+        return self.p.replace_sets(entries)
+
+    def engage(self):
+        self.assertEqual(self.c.reconcile(engage=True), 'active')
+        self.assertTrue(self.c.guard_exists())
+
+    def test_10_prepared_stale_commit_with_original_race_control(self):
+        script = self.stale_script()  # Capture before withdrawal/rollback.
+        self.p.nft(self.p.replace_sets({}))
+        self.probe('api', IA, False)
+        self.p.nft(script)
+        self.probe('api', IA, True)  # Original race is genuinely operational.
+        ready, release, finished = threading.Event(), threading.Event(), threading.Event()
+        errors = []
+        def late_commit():
+            ready.set()
+            if not release.wait(5):
+                errors.append('release timeout')
+                return
+            try:
+                self.p.nft(script)
+            except (OSError, ValueError, subprocess.SubprocessError) as exc:
+                errors.append(exc)
+            finally:
+                finished.set()
+        thread = threading.Thread(target=late_commit)
+        thread.start()
+        self.assertTrue(ready.wait(5))
+        try:
+            self.engage()
+        finally:
+            release.set()
+        self.assertTrue(finished.wait(5))
+        thread.join(5)
+        self.assertEqual(errors, [])
+        self.probe('api', IA, False)
+        self.probe('ui', IU, False)
+        self.probe('api', self.p.DNS, False, port=53, udp=True)
+        self.probe('api', P, False)
+
+    def test_11_repeated_updates_while_slow_workload_remains_live(self):
+        self.probe('api', IA, True)
+        self.engage()
+        before = self.rpc('remote', action='count')
+        # All original workload namespace processes remain running throughout.
+        for _ in range(5):
+            self.p.nft(self.stale_script())
+            self.probe('api', IA, False, timeout=0.1)
+            self.assertIsNone(self.children['api'].poll())
+        self.assertEqual(self.rpc('remote', action='count'), before)
+
+    def test_12_established_both_directions_and_new_connections_denied(self):
+        self.assertEqual(self.rpc('api', action='open', address=IA, key='rollback', token='rollback'), 'ok')
+        before = self.rpc('remote', action='count')
+        self.engage()
+        self.p.nft(self.stale_script())
+        self.rpc('remote', action='push', token='rollback')
+        self.assertFalse(self.rpc('api', action='recv', key='rollback'))
+        self.assertFalse(self.rpc('api', action='exchange', key='rollback', token='blocked'))
+        self.probe('api', IA, False)
+        self.assertEqual(self.rpc('remote', action='count'), before)
+
+    def test_13_bootstrap_and_actual_updater_restart_cannot_remove_guard(self):
+        self.engage()
+        self.p.bootstrap(self.doc)
+        self.p.nft(self.stale_script())
+        self.probe('api', IA, False)
+        target = Path('/run/fixture/policy.json')
+        doc = self.synthetic_policy()
+        doc['window'].update(provider_enabled=False, independent_execution_reference=None)
+        target.write_text(json.dumps(doc))
+        target.chmod(0o600)
+        env = dict(os.environ, POLYMIND_FIXTURE_BINDINGS=json.dumps(self.bound))
+        proc = subprocess.Popen([sys.executable, __file__, 'updater'], stdout=subprocess.PIPE,
+                                text=True, env=env)
+        try:
+            self.assertEqual(proc.stdout.readline().strip(), 'network-policy: update completed')
+            self.assertTrue(self.c.guard_exists())
+            self.probe('api', IA, False)
+        finally:
+            proc.kill()
+            proc.wait(timeout=5)
+            proc.stdout.close()
+
+    def test_14_late_nft_child_survives_initiating_parent(self):
+        # Parent/child communicate over inherited pipes; no scheduling sleeps.
+        gate_r, gate_w = os.pipe()
+        done_r, done_w = os.pipe()
+        script = self.stale_script()
+        child_code = "import os,subprocess,sys; os.read(int(sys.argv[1]),1); subprocess.run(['/usr/sbin/nft','-f','-'],input=sys.argv[3],text=True,check=True); os.write(int(sys.argv[2]),b'committed')"
+        parent_code = "import os,subprocess,sys,signal; subprocess.Popen([sys.executable,'-c',sys.argv[1],*sys.argv[2:]],pass_fds=(int(sys.argv[2]),int(sys.argv[3]))); os.write(int(sys.argv[3]),b'prepared\\n'); signal.pause()"
+        parent = subprocess.Popen([sys.executable, '-c', parent_code, child_code,
+                                   str(gate_r), str(done_w), script], pass_fds=(gate_r, done_w))
+        os.close(gate_r)
+        os.close(done_w)
+        try:
+            self.assertEqual(os.read(done_r, 9), b'prepared\n')
+            self.engage()
+            parent.kill()
+            parent.wait(timeout=5)
+            os.write(gate_w, b'1')
+            self.assertEqual(os.read(done_r, 9), b'committed')
+            self.probe('api', IA, False)
+        finally:
+            if parent.poll() is None:
+                parent.kill()
+                parent.wait(timeout=5)
+            os.close(gate_w)
+            os.close(done_r)
+
+    def test_15_durable_intent_interruption_before_kernel_and_reboot_model(self):
+        # Actual persistent write, then simulated kill before nft submission.
+        with self.c.locked():
+            _, state = self.c.read_state()
+            self.c.change(state, 'active')
+        self.assertFalse(self.c.guard_exists())
+        result = subprocess.run(['/usr/bin/python3', '-I', self.c.__file__, 'admit'],
+                                capture_output=True, timeout=10, check=False)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertTrue(self.c.guard_exists())
+        shell('/usr/sbin/nft', 'delete', 'table', 'inet', self.c.TABLE)
+        self.assertEqual(self.c.reconcile(), 'active')
+        self.p.nft(self.stale_script())
+        self.probe('api', IA, False)
+
+    def test_16_reboot_before_rollback_does_not_reuse_ready_boot_admission(self):
+        with self.c.locked():
+            seal, _ = self.c.read_state()
+            seal['boot_id'] = '00000000-0000-0000-0000-000000000000'
+            self.c.write('seal.json', seal)
+        self.assertEqual(self.c.reconcile(), 'active')
+        self.p.nft(self.stale_script())
+        self.probe('api', IA, False)
+
+    def test_17_internal_shutdown_and_independent_host_paths_preserved(self):
+        self.engage()
+        self.probe('ui', '10.250.3.2', True)
+        self.probe('gateway', '10.250.4.3', True)
+        with socket.create_connection((HOST, 443), 0.6) as conn:
+            conn.sendall(b'host-management')
+            self.assertEqual(conn.recv(16), b'ok')
+        self.probe('api', '10.250.1.1', False)
+        self.probe('api', '2001:db8:100::10', False)
+
+    def test_18_corrupt_missing_partial_or_substituted_state_fails_closed(self):
+        for fault in ('missing', 'mode', 'schema', 'symlink', 'partial', 'owner', 'lock_kind', 'lock_owner', 'lock_mode'):
+            with self.subTest(fault=fault):
+                if self.c.guard_exists():
+                    shell('/usr/sbin/nft', 'delete', 'table', 'inet', self.c.TABLE)
+                shutil.rmtree(self.c.DIRECTORY)
+                self.c.prepare(self.containment_manifest)
+                target = self.c.DIRECTORY/'state.json'
+                if fault == 'missing': target.unlink()
+                if fault == 'mode': target.chmod(0o644)
+                if fault == 'schema': target.write_text('{"version":"invalid"}')
+                if fault == 'owner': os.chown(target, 10001, 10001)
+                if fault == 'symlink':
+                    target.rename(target.with_name('other'))
+                    target.symlink_to(target.with_name('other'))
+                if fault == 'partial': (self.c.DIRECTORY/'pending-interrupted').write_bytes(b'{')
+                if fault == 'lock_kind':
+                    (self.c.DIRECTORY/'lock').unlink()
+                    os.mkfifo(self.c.DIRECTORY/'lock', 0o600)
+                if fault == 'lock_owner': os.chown(self.c.DIRECTORY/'lock', 10001, 10001)
+                if fault == 'lock_mode': (self.c.DIRECTORY/'lock').chmod(0o644)
+                with self.assertRaises((ValueError, OSError)):
+                    self.c.reconcile()
+                self.assertTrue(self.c.guard_exists())
+                self.p.nft(self.stale_script())
+                self.probe('api', IA, False, timeout=0.1)
+
+    def test_19_foreign_kernel_ownership_not_overwritten(self):
+        shell('/usr/sbin/nft', 'add', 'table', 'inet', self.c.TABLE)
+        before = shell('/usr/sbin/nft', 'list', 'table', 'inet', self.c.TABLE)
+        with self.assertRaises(ValueError):
+            self.c.reconcile(engage=True)
+        self.assertEqual(shell('/usr/sbin/nft', 'list', 'table', 'inet', self.c.TABLE), before)
+        shell('/usr/sbin/nft', 'delete', 'table', 'inet', self.c.TABLE)
+
+    def rollback_fixture(self, fault=None):
+        import importlib.util
+        path = Path('/usr/local/lib/polymind/network_rollback.py')
+        shutil.copyfile('/policy/network_rollback.py', path)
+        path.chmod(0o644)
+        spec = importlib.util.spec_from_file_location('wire_rollback', path)
+        r = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(r)
+        manifest = {"version": 'phase19-rollback/2', "containment_id": 'a'*32,
+                        "callback_sha256": r.sha(path.read_bytes()), "container_ids": ['a'*64],
+                        "files": {}, "audit_snapshots": {}}
+        for f, key in r.PERSISTENT_CONTROLS.items():
+            p = Path(f)
+            p.parent.mkdir(parents=True, exist_ok=True)
+            if not p.exists():
+                p.write_text('synthetic persistent service\n')
+                p.chmod(0o644)
+            manifest[key] = r.sha(p.read_bytes())
+        for i, f in enumerate(sorted(r.TARGETS)):
+            p = Path(f)
+            p.parent.mkdir(parents=True, exist_ok=True)
+            p.write_text('synthetic installed\n')
+            p.chmod(0o600 if f.endswith(('.json','.env')) else 0o644)
+            manifest['files'][f] = {"installed_sha256": r.sha(p.read_bytes()), "before_sha256": None,
+                                         "before_mode": None, "snapshot": None}
+        for f in ('nft-before.json','iptables-before.rules','ip6tables-before.rules'):
+            p = Path('/var/lib/polymind-network-rollback')/f
+            p.write_text('synthetic audit, never replay\n')
+            p.chmod(0o600)
+            manifest['audit_snapshots'][f] = r.sha(p.read_bytes())
+        target = Path('/var/lib/polymind-network-rollback/rollback-manifest.json')
+        target.write_text(json.dumps(manifest))
+        target.chmod(0o600)
+        outer = self
+        class Fake:
+            def __init__(self):self.stopped, self.restart, self.reloads = False, False, 0
+            def __call__(self, args, *, data=None, timeout=8, allow_failure=False):
+                if args[0]=='/usr/sbin/nft':return shell(*args,data=data)
+                if args[0]=='/usr/bin/python3':
+                    if args[-2]=='check-stopped':
+                        outer.c.quiet(args[-1],self)
+                        return 'stopped'
+                    if args[-1]=='reconcile':return outer.c.reconcile()
+                    outer.c.stopped();return 'stopped'
+                if args[0]=='/usr/bin/systemctl':
+                    if args[1]=='start':outer.c.reconcile(engage=True)
+                    if args[1]=='daemon-reload':
+                        self.reloads+=1
+                        if fault=='restore':raise r.RollbackError('synthetic restoration interruption')
+                    if args[1]=='stop' and args[-1]==r.UPDATER and fault=='updater':
+                        outer.p.nft(outer.stale_script())
+                        raise r.RollbackError('synthetic surviving updater')
+                    if args[1]=='show':return 'ActiveState=inactive\nMainPID=0\nControlPID=0\nTasksCurrent=0\n'
+                    return ''
+                if args[1]=='info':return 'fixture'
+                if args[1]=='ps':
+                    return 'b'*64 if fault=='recreate' and self.reloads else 'a'*64
+                if args[1]=='inspect':
+                    return json.dumps({"project": 'polymind19',"running": not self.stopped,"restarting": False,
+                                           "pid": 0 if self.stopped else 123,"restart_policy": 'no' if self.restart else 'on-failure'})
+                if args[1]=='update':self.restart=True;return ''
+                if args[1]=='stop':
+                    outer.p.nft(outer.stale_script())
+                    if fault=='timeout':raise subprocess.TimeoutExpired('fixture',timeout)
+                    self.stopped=True;return ''
+                raise AssertionError(args)
+        return r,target,Fake()
+
+    def test_20_surviving_updater_on_termination_failure(self):
+        r, manifest, run = self.rollback_fixture('updater')
+        with self.assertRaises(r.RollbackError):r.execute(manifest,run)
+        self.p.nft(self.stale_script())
+        self.probe('api', IA, False)
+
+    def test_21_callback_timeout_retains_kernel_denial(self):
+        r, manifest, run = self.rollback_fixture('timeout')
+        with self.assertRaises(r.RollbackError):r.execute(manifest,run)
+        self.p.nft(self.stale_script())
+        self.probe('api', IA, False)
+
+    def test_22_restoration_interruption_retains_kernel_denial(self):
+        r, manifest, run = self.rollback_fixture('restore')
+        with self.assertRaises(r.RollbackError):r.execute(manifest,run)
+        self.p.nft(self.stale_script())
+        self.probe('api', IA, False)
+
+    def test_23_recreation_during_final_cleanup_is_rejected(self):
+        r, manifest, run = self.rollback_fixture('recreate')
+        with self.assertRaises(r.RollbackError):r.execute(manifest,run)
+        self.p.nft(self.stale_script())
+        self.probe('api', IA, False)
+
+    def test_24_success_does_not_clear_guard_with_live_workload_networks(self):
+        r, manifest, run = self.rollback_fixture()
+        r.execute(manifest,run)
+        self.assertTrue(self.c.guard_exists())
+        self.assertEqual(self.c.reconcile(),'stopped')
+        self.p.bootstrap(self.doc)
+        self.p.nft(self.stale_script())
+        with self.assertRaises(ValueError):self.c.retire(run)
+        self.probe('api', IA, False)
+
+    def test_25_guard_enforcement_survives_later_accept_base_chain(self):
+        self.engage()
+        shell('/usr/sbin/nft','-f','-',data='table inet fixture_accept {\n chain forward {\n type filter hook forward priority 100; policy accept;\n accept\n }\n}\n')
+        try:
+            self.p.nft(self.stale_script())
+            self.probe('api', IA, False)
+        finally:
+            shell('/usr/sbin/nft','delete','table','inet','fixture_accept')
+
+    def test_26_kernel_install_failure_cannot_report_success(self):
+        def fail(args, *, data=None, timeout=8):
+            if args[:2] == ['/usr/sbin/nft', '-f']:
+                raise subprocess.TimeoutExpired('synthetic nft failure', timeout)
+            return self.c.command(args, data=data, timeout=timeout)
+        with self.assertRaises(subprocess.TimeoutExpired):
+            self.c.reconcile(fail, engage=True)
+        self.assertEqual(self.c.read_state()[1]['phase'], 'active')
+        self.assertFalse(self.c.guard_exists())
+        self.assertEqual(self.c.reconcile(), 'active')
+        self.probe('api', IA, False)
+
+    def test_27_callback_process_killed_after_kernel_barrier(self):
+        code = "import importlib.util,signal; s=importlib.util.spec_from_file_location('c','/usr/local/lib/polymind/network_containment.py'); c=importlib.util.module_from_spec(s); s.loader.exec_module(c); c.reconcile(engage=True); print('contained',flush=True); signal.pause()"
+        proc = subprocess.Popen([sys.executable, '-c', code], stdout=subprocess.PIPE, text=True)
+        try:
+            self.assertEqual(proc.stdout.readline().strip(), 'contained')
+        finally:
+            proc.kill()
+            proc.wait(timeout=5)
+            proc.stdout.close()
+        self.p.nft(self.stale_script())
+        self.probe('api', IA, False)
+
+    def test_28_kill_after_durable_write_recovered_by_independent_job(self):
+        code = "import importlib.util,signal; s=importlib.util.spec_from_file_location('c','/usr/local/lib/polymind/network_containment.py'); c=importlib.util.module_from_spec(s); s.loader.exec_module(c); seal,state=c.read_state(); c.write('state.json',dict(state,phase='active')); print('durable',flush=True); signal.pause()"
+        proc = subprocess.Popen([sys.executable, '-c', code], stdout=subprocess.PIPE, text=True)
+        try:
+            self.assertEqual(proc.stdout.readline().strip(), 'durable')
+        finally:
+            proc.kill()
+            proc.wait(timeout=5)
+            proc.stdout.close()
+        self.assertFalse(self.c.guard_exists())
+        # Actual recovery executable; its invocation models PID1 ExecStopPost.
+        # This is not a claim that a real systemd PID1 was exercised here.
+        result = subprocess.run(['/usr/bin/python3', '-I', self.c.__file__, 'engage'],
+                                check=False, capture_output=True, timeout=10)
+        self.assertEqual(result.returncode, 0)
+        self.probe('api', IA, False)
+
+    def test_29_changed_workload_address_cannot_bypass_guard(self):
+        self.engage()
+        self.rpc('api', action='ip', args=['addr','del','10.250.1.2/24','dev','eth0'])
+        self.rpc('api', action='ip', args=['addr','add','10.250.1.21/24','dev','eth0'])
+        self.rpc('api', action='ip', args=['route','replace','default','via','10.250.1.1'])
+        try:
+            bound = {**self.bound, 'api_binding':'02:00:00:00:01:02 . 10.250.1.21', 'api_return':'10.250.1.21'}
+            self.install(bound=bound)
+            self.probe('api', IA, False)
+        finally:
+            self.rpc('api', action='ip', args=['addr','del','10.250.1.21/24','dev','eth0'])
+            self.rpc('api', action='ip', args=['addr','add','10.250.1.2/24','dev','eth0'])
+            self.rpc('api', action='ip', args=['route','replace','default','via','10.250.1.1'])
+
+    def test_30_independent_denial_without_the_managed_policy_table(self):
+        self.engage()
+        shell('/usr/sbin/nft','delete','table','inet',self.p.TABLE)
+        try:
+            self.probe('api', IA, False)
+            self.probe('api', self.p.DNS, False, port=53, udp=True)
+            self.probe('api', '2001:db8:100::10', False)
+            self.rpc('api',action='ip',args=['route','add',IA+'/32','via','10.250.3.1','dev','eth1'])
+            try:
+                self.probe('api', IA, False)
+            finally:
+                self.rpc('api',action='ip',args=['route','del',IA+'/32'])
+            self.probe('ui','10.250.3.2',True)
+        finally:
+            self.p.bootstrap(self.doc)
+
+    def contender(self, action, wait=None):
+        # Instrument the actual flock failure in a fresh process. The fixture
+        # controls lock release through pipes/events, not scheduling sleeps.
+        code = '''import importlib.util,sys
+s=importlib.util.spec_from_file_location('c','/usr/local/lib/polymind/network_containment.py')
+c=importlib.util.module_from_spec(s);s.loader.exec_module(c)
+original=c.fcntl.flock
+notified=False
+def traced(*args):
+ global notified
+ try:return original(*args)
+ except BlockingIOError:
+  if not notified:print('contended',flush=True);notified=True
+  raise
+c.fcntl.flock=traced
+if sys.argv[2]!='default':c.LOCK_WAIT=float(sys.argv[2])
+sys.argv=[c.__file__,sys.argv[1]]
+c.main()
+'''
+        return subprocess.Popen([sys.executable,'-c',code,action,'default' if wait is None else str(wait)],
+                                stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True)
+
+    def concurrent_ready(self, actions):
+        processes = []
+        try:
+            with self.c.locked():
+                for action in actions:
+                    proc = self.contender(action)
+                    processes.append(proc)
+                    self.assertEqual(proc.stdout.readline().strip(),'contended')
+                self.assertFalse(self.c.guard_exists())
+            for proc in processes:
+                out,err = proc.communicate(timeout=15)
+                self.assertEqual(proc.returncode,0,err)
+                self.assertEqual(out.strip(),'ready')
+            self.assertEqual(self.c.read_state()[1]['phase'],'ready')
+            self.assertFalse(self.c.guard_exists())
+        finally:
+            for proc in processes:
+                if proc.poll() is None:proc.kill()
+                proc.communicate(timeout=5)
+
+    def test_31_concurrent_reconcile_and_admission_do_not_latch(self):
+        self.concurrent_ready(('reconcile','admit'))
+
+    def test_32_concurrent_admissions_retry_actual_contention(self):
+        self.concurrent_ready(('admit','admit'))
+
+    def test_33_busy_admission_is_bounded_without_permanent_lockdown(self):
+        with self.c.locked():
+            proc = self.contender('admit',0.15)
+            self.assertEqual(proc.stdout.readline().strip(),'contended')
+            out,err = proc.communicate(timeout=5)
+            self.assertNotEqual(proc.returncode,0)
+            self.assertEqual(out,'')
+            self.assertIn('busy; admission denied',err)
+            self.assertFalse(self.c.guard_exists())
+            self.assertEqual(self.c.read_state()[1]['phase'],'ready')
+        self.assertEqual(self.c.reconcile(),'ready')
+
+    def test_34_engagement_competes_with_real_ready_reconciliation(self):
+        held,release = threading.Event(),threading.Event()
+        results,errors = [],[]
+        def delayed(args,**kwargs):
+            held.set()
+            if not release.wait(5):raise AssertionError('holder release timeout')
+            return self.c.command(args,**kwargs)
+        def holder():
+            try:results.append(self.c.reconcile(delayed))
+            except (AssertionError,OSError,ValueError,KeyError,TypeError,subprocess.SubprocessError) as exc:errors.append(exc)
+        thread=threading.Thread(target=holder);thread.start()
+        proc=None
+        try:
+            self.assertTrue(held.wait(5))
+            proc=self.contender('engage')
+            self.assertEqual(proc.stdout.readline().strip(),'contended')
+            release.set()
+            out,err=proc.communicate(timeout=15)
+            self.assertEqual(proc.returncode,0,err)
+            self.assertEqual(out.strip(),'active')
+            thread.join(5)
+            self.assertEqual(errors,[])
+            self.assertEqual(results,['ready'])
+            self.probe('api',IA,False)
+        finally:
+            release.set();thread.join(5)
+            if proc is not None:
+                if proc.poll() is None:proc.kill()
+                proc.communicate(timeout=5)
+
+    def test_35_busy_engagement_installs_barrier_without_false_durable_ack(self):
+        with self.c.locked():
+            proc=self.contender('engage',0.15)
+            self.assertEqual(proc.stdout.readline().strip(),'contended')
+            out,err=proc.communicate(timeout=10)
+            self.assertNotEqual(proc.returncode,0)
+            self.assertEqual(out,'')
+            self.assertIn('engagement not acknowledged',err)
+            self.assertTrue(self.c.guard_exists())
+            self.assertEqual(self.c.read_state()[1]['phase'],'ready')
+            self.p.nft(self.stale_script())
+            self.probe('api',IA,False)
+        self.assertEqual(self.c.reconcile(engage=True),'active')
+
+    def test_36_interrupted_lock_holder_releases_without_inventing_rollback(self):
+        code="import importlib.util,signal; s=importlib.util.spec_from_file_location('c','/usr/local/lib/polymind/network_containment.py'); c=importlib.util.module_from_spec(s); s.loader.exec_module(c); manager=c.locked(); manager.__enter__(); print('held',flush=True); signal.pause()"
+        holder=subprocess.Popen([sys.executable,'-c',code],stdout=subprocess.PIPE,text=True)
+        waiter=None
+        try:
+            self.assertEqual(holder.stdout.readline().strip(),'held')
+            waiter=self.contender('admit')
+            self.assertEqual(waiter.stdout.readline().strip(),'contended')
+            holder.kill();holder.wait(timeout=5)
+            out,err=waiter.communicate(timeout=15)
+            self.assertEqual(waiter.returncode,0,err)
+            self.assertEqual(out.strip(),'ready')
+            self.assertFalse(self.c.guard_exists())
+        finally:
+            if holder.poll() is None:holder.kill();holder.wait(timeout=5)
+            holder.stdout.close()
+            if waiter is not None:
+                if waiter.poll() is None:waiter.kill()
+                waiter.communicate(timeout=5)
+
+    def test_37_active_containment_survives_busy_admission(self):
+        self.engage()
+        with self.c.locked():
+            proc=self.contender('admit',0.15)
+            self.assertEqual(proc.stdout.readline().strip(),'contended')
+            out,_=proc.communicate(timeout=5)
+            self.assertNotEqual(proc.returncode,0)
+            self.assertEqual(out,'')
+        self.p.nft(self.stale_script())
+        self.probe('api',IA,False)
+        self.assertEqual(self.c.read_state()[1]['phase'],'active')
+
+    def test_38_missing_directory_denies_admission_and_attempts_kernel_recovery(self):
+        shutil.rmtree(self.c.DIRECTORY)
+        for action in ('engage','admit'):
+            proc=self.contender(action)
+            out,err=proc.communicate(timeout=15)
+            self.assertNotEqual(proc.returncode,0)
+            self.assertEqual(out,'')
+            self.assertIn('independent recovery required',err)
+            self.assertFalse(self.c.DIRECTORY.exists())
+            self.assertTrue(self.c.guard_exists())
+            self.p.nft(self.stale_script())
+            self.probe('api',IA,False)
+
+    def test_39_missing_directory_never_overwrites_foreign_guard(self):
+        shutil.rmtree(self.c.DIRECTORY)
+        shell('/usr/sbin/nft','add','table','inet',self.c.TABLE)
+        before=shell('/usr/sbin/nft','list','table','inet',self.c.TABLE)
+        proc=self.contender('engage')
+        out,_=proc.communicate(timeout=15)
+        self.assertNotEqual(proc.returncode,0)
+        self.assertEqual(out,'')
+        self.assertEqual(shell('/usr/sbin/nft','list','table','inet',self.c.TABLE),before)
+        shell('/usr/sbin/nft','delete','table','inet',self.c.TABLE)
 
 
 if __name__ == "__main__":

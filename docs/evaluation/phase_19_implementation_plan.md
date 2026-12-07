@@ -1,10 +1,16 @@
 # Phase 19B bounded implementation plan
 
-Current B03 definition — 5 December 2026: the [bounded-pilot IP containment contract](../operations/phase_19_network_policy.md)
+Current B03 definition: the [bounded-pilot IP containment and corrected rollback contract](../operations/phase_19_network_policy.md)
 supersedes the historical hostname/SNI contract only within the operator-approved scope.
-Offline artifacts need review and separately authorized Azure installation/validation;
-no deployed gate is PASS. WP3 is ACTIVE, WP4 is NOT_STARTED, Gate A is BLOCKED and the VM
-remains operator-reported DEALLOCATED. Earlier dated statuses below are historical.
+Independent persistent denial protects rollback from updater refreshes. Corrected lifecycle
+handling covers bounded lock contention, optional recovery-path access, synchronized application
+stop and complete task proof. Both admission gates persist through restoration; reboot and
+rollback can end the current deployment's usable state. Plan terminal acceptance explicitly.
+Supplemental artifact approval, manual publication, exact-commit CI and A1/A2 authorization
+remain separate. Actual Azure PID1/Docker/timer/recovery acceptance is pending; no deployed gate
+is PASS. WP3 is ACTIVE, WP4 is NOT_STARTED, Gate A is BLOCKED and the VM remains operator-reported
+DEALLOCATED. The dated roadmap and evidence below retain their historical scope.
+Historical identity names below are placeholders, not populated deployment inputs.
 
 Current evidence — 3 December 2026: [actual consolidated WP2 execution closure](../codex/reports/phase_19b_wp2_actual_execution_closure.md),
 based on the supplied operator receipt and execution account, without private-artifact inspection.
@@ -262,7 +268,7 @@ schema change is required. The [verification report](../codex/reports/phase_19b_
 records fresh offline tests and provenance limitations; historical results above are retained.
 
 Gate A origin selection is resolved in repository templates; the API role assignment is
-operator-reported configuration PASS only. Dedicated `estudio-polymind-streamlit-dev`
+operator-reported configuration PASS only. Dedicated `<APPROVED_UI_REGISTRATION_NAME>`
 registration, exact redirect acceptance, browser UUID, delegated permission/consent and private
 credentials remain pending. After review, the next separately authorized action is that
 registration using the selected exact Web callback. Tenant UUID is still operator-supplied.

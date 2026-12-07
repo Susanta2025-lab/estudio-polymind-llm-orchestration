@@ -15,14 +15,22 @@ def main():
     name = "polymind19-network-offline-" + uuid.uuid4().hex[:12]
     cmd = ["docker", "run", "--rm", "--name", name, "--pull=never", "--network", "none", "--read-only",
            "--cap-drop", "ALL", "--cap-add", "NET_ADMIN", "--cap-add", "SYS_ADMIN", "--cap-add", "NET_BIND_SERVICE",
+           "--cap-add", "CHOWN",  # Only negative-custody fixtures on disposable tmpfs.
            "--security-opt", "no-new-privileges:true", "--pids-limit", "128", "--memory", "512m", "--cpus", "1",
            "--sysctl", "net.ipv4.ip_forward=1", "--sysctl", "net.ipv6.conf.all.forwarding=1",
            "--sysctl", "net.ipv6.conf.default.forwarding=1",
            "--tmpfs", "/run/fixture:rw,noexec,nosuid,nodev,mode=0700"]
+    cmd += ["--tmpfs", "/usr/local/lib/polymind:rw,noexec,nosuid,nodev,mode=0755",
+            "--tmpfs", "/var/lib/polymind-network-rollback:rw,noexec,nosuid,nodev,mode=0700",
+            "--tmpfs", "/etc/systemd/system:rw,noexec,nosuid,nodev,mode=0755"]
+    cmd += ["--tmpfs", "/etc/polymind:rw,noexec,nosuid,nodev,mode=0700",
+            "--tmpfs", "/opt/polymind:rw,noexec,nosuid,nodev,mode=0755"]
     for source, target in (
         (args.tools, "/test-tools"), (args.dns_tools, "/dns"),
         (args.tools / "nft", "/usr/sbin/nft"), (args.dns_tools / "usr/bin/dig", "/usr/bin/dig"),
         (root / "deployment/phase19/network_policy.py", "/policy/network_policy.py"),
+        (root / "deployment/phase19/network_containment.py", "/policy/network_containment.py"),
+        (root / "deployment/phase19/network_rollback.py", "/policy/network_rollback.py"),
         (root / "tests/integration/test_phase19_network_policy_integration.py", "/wire/test_network_policy.py"),
     ):
         cmd += ["--mount", f"type=bind,src={source.resolve()},dst={target},readonly"]
