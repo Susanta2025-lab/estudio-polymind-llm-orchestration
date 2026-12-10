@@ -201,7 +201,7 @@ def test_r02_bootstrap_record_only_after_kernel_success(bootstrap,monkeypatch,fa
 
 
 def test_r02_negative_control_old_ready_gate_is_insufficient(bootstrap):
-    old=subprocess.run(['git','show','HEAD:deployment/phase19/docker-containment.conf'],check=True,capture_output=True,text=True,timeout=8).stdout
+    old=subprocess.run(['git','show','9340aed4e02f676a6b10afb4746fad241274f6b7:deployment/phase19/docker-containment.conf'],check=True,capture_output=True,text=True,timeout=8).stdout
     assert old.count('ExecStartPre=')==1 and 'admit-network' not in old
     c.admission_condition(bootstrap.run) # The old condition alone permits this.
     with pytest.raises((OSError,c.ContainmentError)):c.bootstrap_admission('check',bootstrap.run)
