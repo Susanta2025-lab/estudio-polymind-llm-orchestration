@@ -67,6 +67,14 @@ class RollbackFixture(unittest.TestCase):
         spec = importlib.util.spec_from_file_location('containment_under_test', helper)
         cls.c = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(cls.c)
+        # This fixture has synthetic PID1 states and no host cgroup access.
+        class EmptyCgroup:
+            group = None
+            def __init__(self, *args):pass
+            def __enter__(self):return self
+            def revalidate(self):pass
+            def __exit__(self, *args):pass
+        cls.c.CgroupProof = EmptyCgroup
         cls.directory = Path("/var/lib/polymind-network-rollback")
         cls.directory.chmod(0o700)
         command(["/usr/sbin/nft", "-f", "-"], 'table inet vendor_rollback_test {\n chain ownership {\n counter\n }\n}\n')
@@ -147,14 +155,32 @@ class RollbackFixture(unittest.TestCase):
                 if args[0] == "/usr/bin/systemctl":
                     if args[1:3] == ['start', p.ENGAGE]:
                         outer.c.reconcile(engage=True)
+                    if args[1] == 'mask':
+                        for unit in (p.APP,p.UPDATER):
+                            mask=Path('/run/systemd/system')/unit
+                            if not mask.is_symlink():mask.symlink_to('/dev/null')
                     if args[1] == "show":
                         live = mode == "updater" and args[2] == p.UPDATER
-                        return "ActiveState=" + ("active" if live else "inactive") + "\nMainPID=" + ("12" if live else "0") + "\nControlPID=0\nTasksCurrent=0\n"
+                        unit=args[2]
+                        exists=Path('/etc/systemd/system',unit).exists()
+                        properties=dict(Id=unit,LoadState='loaded' if exists else 'masked',
+                            ActiveState='active' if live else 'inactive',SubState='running' if live else 'dead',
+                            Job='',MainPID='12' if live else '0',ControlPID='0',TasksCurrent='[not set]',
+                            ControlGroup='',Slice='system.slice' if exists else '',InvocationID='',
+                            FragmentPath='/etc/systemd/system/'+unit if exists else '/dev/null',
+                            DropInPaths=(str(Path('/run/systemd/system')/(unit+'.d')/outer.c.INHIBIT_NAME)
+                              +(' '+str(outer.c.APP_GATE) if unit==p.APP else ' '+str(outer.c.UPDATER_GATE))) if exists else '',
+                            Restart='no',NeedDaemonReload='no',SuccessExitStatus='')
+                        return '\n'.join(k+'='+v for k,v in properties.items())+'\n'
                     return ""
                 if args[0] == '/usr/bin/python3':
-                    if args[-2] == 'check-stopped':
-                        outer.c.quiet(args[-1], self)
-                        return 'stopped'
+                    if args[-2] in {'check-stopped','check-inhibited'}:
+                        context=json.loads(data) if data else None
+                        if args[-2]=='check-stopped':
+                            outer.c.quiet(args[-1], self, context=context)
+                            return 'stopped'
+                        outer.c.check_inhibited(args[-1],self,context=context)
+                        return 'inhibited'
                     if args[-1] == 'reconcile':
                         return outer.c.reconcile()
                     outer.c.stopped()
@@ -204,15 +230,16 @@ class RollbackFixture(unittest.TestCase):
             else:
                 self.assertEqual(self.p.sha(target.read_bytes()), entry["before_sha256"])
                 self.assertEqual(stat.S_IMODE(target.stat().st_mode), entry["before_mode"])
-        self.assertIn(["/usr/bin/systemctl", "disable", self.p.APP], run.calls)
+        self.assertIn(["/usr/bin/systemctl", "disable", self.p.APP, self.p.UPDATER], run.calls)
         self.assertTrue(any(c[0:3] == ["/usr/bin/docker", "update", "--restart=no"] for c in run.calls))
         # The independent containment job is now intentionally started. No
         # application, Docker or updater start is permitted by rollback.
         starts = [c[2:] for c in run.calls if c[:2] == ["/usr/bin/systemctl", "start"]]
         self.assertTrue(starts)
         self.assertTrue(all(c == [self.p.ENGAGE] for c in starts))
-        self.p.execute(self.manifest, run)
+        with self.assertRaises(self.p.RollbackError):self.p.execute(self.manifest, run)
         self.assertFalse(self.guarded())
+        self.assertTrue(self.c.guard_exists())
 
     def test_failures_preserve_guard_and_withdraw_sets(self):
         for mode in ("running", "restarting", "updater", "offline", "recreate", "owner", "timeout", "policy"):
@@ -307,17 +334,11 @@ class RollbackFixture(unittest.TestCase):
     def test_explicit_retirement_and_repeated_cleanup_never_rearms(self):
         run = self.fake()
         self.p.execute(self.manifest, run)
-        self.assertTrue(self.c.guard_exists())
-        self.c.retire(run)
-        self.assertFalse(self.c.guard_exists())
-        self.assertEqual(self.c.read_state()[1]['phase'], 'retired')
-        self.c.retire(run)
-        self.assertFalse(self.c.guard_exists())
+        for _ in range(2):
+            with self.assertRaises(self.c.ContainmentError):self.c.retire(run)
+            self.assertTrue(self.c.guard_exists())
+            self.assertEqual(self.c.read_state()[1]['phase'], 'stopped')
         self.assertEqual(self.vendor, command(['/usr/sbin/nft', 'list', 'table', 'inet', 'vendor_rollback_test']))
-        result = subprocess.run(['/usr/bin/python3', '-I', self.c.__file__, 'admit'],
-                                check=False, capture_output=True, timeout=10)
-        self.assertNotEqual(result.returncode, 0)
-        self.assertTrue(self.c.guard_exists())
 
     def test_retirement_rejects_live_service(self):
         self.p.execute(self.manifest, self.fake())
@@ -333,19 +354,13 @@ class RollbackFixture(unittest.TestCase):
             self.p.execute(self.manifest, run)
         self.assertEqual(run.calls, [])
 
-    def test_retirement_kernel_failure_retains_tombstone_and_guard(self):
+    def test_retirement_refusal_precedes_any_kernel_removal(self):
         run = self.fake()
         self.p.execute(self.manifest, run)
-        def failure(args, **kwargs):
-            if args[:4] == ['/usr/sbin/nft', 'delete', 'table', 'inet']:
-                raise OSError('synthetic final cleanup interruption')
-            return run(args, **kwargs)
-        with self.assertRaises(OSError):
-            self.c.retire(failure)
+        def forbidden(*args,**kwargs):raise AssertionError('no retirement mutation permitted')
+        with self.assertRaises(self.c.ContainmentError):self.c.retire(forbidden)
         self.assertTrue(self.c.guard_exists())
-        self.assertEqual(self.c.read_state()[1]['phase'], 'retired')
-        self.c.retire(run)
-        self.assertFalse(self.c.guard_exists())
+        self.assertEqual(self.c.read_state()[1]['phase'], 'stopped')
 
     def assert_installed_files_unchanged(self, *, except_dropin=False):
         for name,entry in self.doc['files'].items():
@@ -367,7 +382,7 @@ class RollbackFixture(unittest.TestCase):
             if args[:3]==['/usr/bin/systemctl','show',p.APP] and not complete[0]:
                 return 'ActiveState=deactivating\nMainPID=0\nControlPID=123\nTasksCurrent=1\n'
             if args[0]=='/usr/bin/python3' and args[-2]=='check-stopped':
-                self.c.quiet(args[-1],run)
+                self.c.quiet(args[-1],run,context=json.loads(kwargs['data']) if kwargs.get('data') else None)
                 return 'stopped'
             return base(args,**kwargs)
         def callback():
@@ -415,7 +430,7 @@ class RollbackFixture(unittest.TestCase):
                             if fault!='missing':text+='TasksCurrent='+('1' if fault=='tasks' else '[notset]' if fault=='ambiguous' else '0')+'\n'
                             return text
                         if args[0]=='/usr/bin/python3' and args[-2]=='check-stopped':
-                            self.c.quiet(args[-1],run)
+                            self.c.quiet(args[-1],run,context=json.loads(kwargs['data']) if kwargs.get('data') else None)
                             return 'stopped'
                         return base(args,**kwargs)
                     with self.assertRaises(self.p.RollbackError):self.p.execute(self.manifest,run)
@@ -443,3 +458,205 @@ class RollbackFixture(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+# Always-on offline contracts, independent of the opt-in privileged wire fixture.
+import pytest
+from deployment.phase19 import network_containment as containment
+from deployment.phase19 import network_rollback as rollback_control
+
+
+@pytest.fixture
+def offline_callback(monkeypatch):
+    p=rollback_control
+    calls=[]
+    files={target:'a'*64 for target in p.TARGETS}
+    manifest={'containment_id':'b'*32,'container_ids':['c'*64],
+              'files':{target:{'installed_sha256':'a'*64,'before_sha256':None} for target in p.TARGETS}}
+    monkeypatch.setattr(p,'load',lambda _:manifest)
+    monkeypatch.setattr(p,'current',lambda target:files[target])
+    monkeypatch.setattr(p,'runtime_inhibition',lambda:calls.append(('publish-inhibition',)))
+    monkeypatch.setattr(p,'withdraw',lambda run:calls.append(('withdraw',)))
+    monkeypatch.setattr(p,'table',lambda run:set())
+    def restore(target,*args):calls.append(('restore',target));files[target]=manifest['files'][target]['before_sha256']
+    monkeypatch.setattr(p,'restore',restore)
+    class Run:
+        def __init__(self,fault=None):self.fault=fault;self.stopped=False;self.restart=False;self.proofs=[]
+        def __call__(self,args,**kwargs):
+            calls.append(tuple(args))
+            if args[0]=='/usr/bin/python3':
+                if args[-1]=='reconcile':return 'active'
+                if args[-2] in {'check-stopped','check-inhibited'}:
+                    context=json.loads(kwargs['data']) if kwargs.get('data') else None
+                    if args[-2]=='check-inhibited':
+                        if self.fault=='inhibition':raise p.RollbackError('synthetic inhibition failure')
+                        assert context['id']==manifest['containment_id']
+                        return 'inhibited'
+                    if self.fault in {args[-1],'join'}:raise p.RollbackError('synthetic unknown shutdown')
+                    if self.fault=='partial':return 'stopped unknown'
+                    if context is not None:
+                        assert context['definition']==files['/etc/systemd/system/'+args[-1]]
+                        if context['definition'] is None:assert context['prior'] is True
+                        self.proofs.append((args[-1],dict(context)))
+                    return 'stopped'
+                return 'stopped'
+            if args[:3]==['/usr/bin/systemctl','stop',p.APP] and self.fault=='join':
+                raise subprocess.TimeoutExpired('synthetic stop join',kwargs['timeout'])
+            if args[0]=='/usr/bin/docker':
+                if args[1]=='ps':return 'c'*64
+                if args[1]=='inspect':
+                    return json.dumps({'project':p.PROJECT,'running':not self.stopped,'restarting':False,
+                                       'pid':0 if self.stopped else 123,
+                                       'restart_policy':'no' if self.restart else 'on-failure'})
+                if args[1]=='stop':self.stopped=True
+                if args[1]=='update':self.restart=True
+                return 'fixture'
+            return ''
+    return p,calls,files,manifest,Run
+
+
+@pytest.mark.parametrize('fault',['inhibition','polymind.service','polymind-network.service','join','partial'])
+def test_offline_uncertain_lifecycle_prevents_unsafe_restore(offline_callback,fault):
+    p,calls,_,_,Run=offline_callback
+    with pytest.raises(p.RollbackError):p.execute(Path('/synthetic/manifest.json'),Run(fault))
+    assert ('/usr/bin/systemctl','start',p.ENGAGE) in calls
+    assert not any(c[:3]==('/usr/sbin/nft','delete','table') for c in calls)
+    restored=[c[1] for c in calls if c[0]=='restore']
+    assert restored==([p.DROPIN] if fault==p.UPDATER else [])
+    if fault in {p.APP,'join'}:assert ('/usr/bin/systemctl','stop',p.UPDATER) not in calls
+
+
+@pytest.mark.parametrize('before',[None,'d'*64])
+def test_offline_approved_restoration_context_and_repeat_refusal(offline_callback,before):
+    p,calls,files,manifest,Run=offline_callback
+    for unit in (p.APP,p.UPDATER):manifest['files']['/etc/systemd/system/'+unit]['before_sha256']=before
+    run=Run();p.execute(Path('/synthetic/manifest.json'),run)
+    assert all(proof['prior'] for _,proof in run.proofs[-2:])
+    assert all(proof['definition']==before for _,proof in run.proofs[-2:])
+    assert ('/usr/bin/systemctl','disable',p.APP,p.UPDATER) in calls
+    first_delete=next(i for i,c in enumerate(calls) if c[:3]==('/usr/sbin/nft','delete','table'))
+    assert len([c for c in calls[:first_delete] if c[-2:]==('check-stopped',p.UPDATER)])==2
+    calls.clear()
+    with pytest.raises(p.RollbackError,match='safe rollback not established'):
+        p.execute(Path('/synthetic/manifest.json'),Run())
+    assert not any(c[0] in {'restore','publish-inhibition'} or c[:3]==('/usr/sbin/nft','delete','table') for c in calls)
+
+
+def test_offline_stop_join_and_updater_proof_still_precede_restoration(offline_callback):
+    p,calls,_,_,Run=offline_callback
+    run=Run();waiting,release=threading.Event(),threading.Event();errors=[]
+    def blocking(args,**kwargs):
+        if args[:3]==['/usr/bin/systemctl','stop',p.APP]:
+            assert run.stopped and run.restart
+            waiting.set()
+            assert release.wait(5)
+        return run(args,**kwargs)
+    def work():
+        try:p.execute(Path('/synthetic/manifest.json'),blocking)
+        except BaseException as exc:errors.append(exc)
+    thread=threading.Thread(target=work);thread.start()
+    try:
+        assert waiting.wait(5)
+        assert not any(c[0]=='restore' for c in calls)
+        assert ('/usr/bin/systemctl','stop',p.UPDATER) not in calls
+    finally:release.set();thread.join(5)
+    assert not errors and not thread.is_alive()
+    first_restore=next(i for i,c in enumerate(calls) if c[0]=='restore')
+    first_proof=next(i for i,c in enumerate(calls) if c[-2:]==('check-stopped',p.APP))
+    assert first_proof<first_restore
+    updater_proof=next(i for i,c in enumerate(calls) if c[-2:]==('check-stopped',p.UPDATER))
+    assert all(i>updater_proof for i,c in enumerate(calls) if c[0]=='restore' and c[1]!=p.DROPIN)
+
+
+@pytest.fixture
+def runtime_tree(tmp_path,monkeypatch):
+    """Root custody is synthetic; atomic filesystem publication is real."""
+    root=tmp_path/'run/systemd/system';root.mkdir(parents=True)
+    monkeypatch.setattr(rollback_control,'RUNTIME',root)
+    gate=tmp_path/'etc/systemd/system/polymind-network.service.d/polymind-containment.conf'
+    gate.parent.parent.mkdir(parents=True)
+    monkeypatch.setattr(rollback_control,'UPDATER_GATE',gate)
+    original=Path.lstat
+    def root_lstat(path):
+        info=original(path);values=list(info);values[4]=values[5]=0
+        if path==Path('/tmp'):values[0]=stat.S_IFDIR|0o755
+        return os.stat_result(values)
+    monkeypatch.setattr(Path,'lstat',root_lstat)
+    return root
+
+
+def test_atomic_runtime_dropins_and_marker_lifetime(runtime_tree,tmp_path):
+    p=rollback_control
+    p.runtime_inhibition();p.runtime_inhibition()
+    assert p.INHIBIT_RAW==containment.INHIBIT_RAW
+    assert p.UPDATER_GATE_RAW==containment.UPDATER_GATE_RAW
+    assert p.UPDATER_GATE.read_bytes()==p.UPDATER_GATE_RAW
+    for unit in (p.APP,p.UPDATER):
+        target=runtime_tree/(unit+'.d')/p.INHIBIT_NAME
+        assert target.read_bytes()==p.INHIBIT_RAW and stat.S_IMODE(target.stat().st_mode)==0o644
+        assert target.stat().st_nlink==1
+        assert not list(target.parent.glob('.polymind-inhibit-*'))
+    # Model callback successful/failed/timeout cleanup of its RuntimeDirectory.
+    marker=tmp_path/'var/lib/polymind-network-rollback/containment/state.json'
+    marker.parent.mkdir(parents=True);marker.write_text('persistent sealed state')
+    for _outcome in ('success','failure','timeout'):
+        callback=tmp_path/'run/polymind-network-rollback';callback.mkdir()
+        (callback/'lock').write_text('fixture');shutil.rmtree(callback)
+        assert marker.exists()
+        assert (runtime_tree/(p.APP+'.d')/p.INHIBIT_NAME).exists()
+    assert str(containment.INHIBIT_MARKER).startswith('/var/lib/')
+    assert not str(containment.INHIBIT_MARKER).startswith(str(p.LOCK.parent)+'/')
+
+
+@pytest.mark.parametrize('fault',['foreign','symlink','writable-parent'])
+def test_foreign_runtime_inhibition_never_overwritten(runtime_tree,fault):
+    p=rollback_control
+    directory=runtime_tree/(p.APP+'.d');directory.mkdir()
+    target=directory/p.INHIBIT_NAME
+    if fault=='foreign':target.write_text('[Service]\nRestart=always\n')
+    if fault=='symlink':target.symlink_to('/dev/null')
+    if fault=='writable-parent':directory.chmod(0o777)
+    before=target.readlink() if target.is_symlink() else target.read_bytes() if target.exists() else None
+    with pytest.raises(p.RollbackError):p.runtime_inhibition()
+    after=target.readlink() if target.is_symlink() else target.read_bytes() if target.exists() else None
+    assert before==after
+
+
+def test_runner_deadline_and_join_timeout_clipping(monkeypatch):
+    p=rollback_control
+    clock=[100.0];monkeypatch.setattr(p.time,'monotonic',lambda:clock[0])
+    run=p.Runner();seen=[]
+    def operation(*args,**kwargs):seen.append(kwargs['timeout']);return subprocess.CompletedProcess(args,0,stdout='')
+    monkeypatch.setattr(p.subprocess,'run',operation)
+    clock[0]=277
+    run(['/usr/bin/systemctl','stop',p.APP],timeout=60)
+    assert seen==[2]
+    clock[0]=280
+    with pytest.raises(p.RollbackError):run(['/must/not/execute'])
+    assert seen==[2]
+
+
+def test_negative_control_runtime_mask_success_is_not_effective_inhibition(tmp_path,monkeypatch):
+    binary=shutil.which('systemctl')
+    if binary is None:pytest.skip('systemctl unavailable; isolated --root precedence check only')
+    for directory in ('etc/systemd/system','run/systemd/system','usr/lib/systemd/system'):
+        (tmp_path/directory).mkdir(parents=True)
+    unit=tmp_path/'etc/systemd/system'/containment.UPDATER
+    unit.write_text('[Service]\nType=oneshot\nExecStart=/usr/bin/true\n')
+    def command(*args):
+        return subprocess.run([binary,'--root='+str(tmp_path),*args],capture_output=True,text=True,timeout=8)
+    mask=command('mask','--runtime',containment.UPDATER)
+    assert mask.returncode==0  # Old assumption would claim inhibition here.
+    state=command('is-enabled',containment.UPDATER)
+    assert state.stdout.strip()=='static'  # The /etc definition still wins.
+    monkeypatch.setattr(containment,'SYSTEM',unit.parent)
+    monkeypatch.setattr(containment,'RUNTIME',tmp_path/'run/systemd/system')
+    gate=unit.parent/(containment.UPDATER+'.d')/'polymind-containment.conf'
+    gate.parent.mkdir();gate.write_bytes(containment.UPDATER_GATE_RAW)
+    monkeypatch.setattr(containment,'UPDATER_GATE',gate)
+    monkeypatch.setattr(containment,'trusted',lambda path,mode=0o600:Path(path).read_bytes())
+    data={'LoadState':'loaded','FragmentPath':str(unit),'DropInPaths':'',
+          'Restart':'on-failure','NeedDaemonReload':'no','SuccessExitStatus':''}
+    with pytest.raises(containment.ContainmentError):containment.effective_inhibition(containment.UPDATER,data)
+    unit.unlink()
+    assert command('is-enabled',containment.UPDATER).stdout.strip()=='masked-runtime'

@@ -198,7 +198,9 @@ def test_unit_ordering_and_compose_network_contract():
         assert set(doc["services"][svc]["networks"]) == {k if k not in {"api", "ui"} else k + "_egress" for k in p.ATTACHMENTS[svc]}
         assert doc["services"][svc]["sysctls"]["net.ipv4.ip_forward"] == "0"
     unit = (root / "deployment/phase19/polymind-network.service").read_text()
-    assert "Before=docker.service polymind.service" in unit and "bootstrap" in unit and "withdraw" in unit
+    # Withdrawal is now condition-aware; its exact exec target is covered by
+    # test_condition_denial_exit_one_and_normal_shutdown_withdraw.
+    assert "Before=docker.service polymind.service" in unit and "bootstrap" in unit and "updater-stop-post" in unit
     assert "delete table" not in unit
     assert "Requires=polymind-network.service" in (root / "deployment/phase19/docker-network-policy.conf").read_text()
 

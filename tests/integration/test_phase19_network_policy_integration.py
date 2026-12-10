@@ -207,6 +207,14 @@ class WirePolicy(unittest.TestCase):
         spec = importlib.util.spec_from_file_location('fixture_containment', helper)
         cls.c = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(cls.c)
+        # PID1/cgroup results are synthetic in this isolated wire fixture.
+        class EmptyCgroup:
+            group = None
+            def __init__(self,*args):pass
+            def __enter__(self):return self
+            def revalidate(self):pass
+            def __exit__(self,*args):pass
+        cls.c.CgroupProof = EmptyCgroup
         manifest = Path('/var/lib/polymind-network-rollback/fixture-manifest.json')
         manifest.write_text(json.dumps({"version": 'phase19-rollback/2', "containment_id": 'a'*32,
             "containment_sha256": cls.c.digest(helper.read_bytes()), "docker_gate_sha256": cls.c.digest(gate.read_bytes()),
@@ -750,20 +758,37 @@ class WirePolicy(unittest.TestCase):
             def __call__(self, args, *, data=None, timeout=8, allow_failure=False):
                 if args[0]=='/usr/sbin/nft':return shell(*args,data=data)
                 if args[0]=='/usr/bin/python3':
-                    if args[-2]=='check-stopped':
-                        outer.c.quiet(args[-1],self)
-                        return 'stopped'
+                    if args[-2] in {'check-stopped','check-inhibited'}:
+                        context=json.loads(data) if data else None
+                        if args[-2]=='check-stopped':
+                            outer.c.quiet(args[-1],self,context=context)
+                            return 'stopped'
+                        outer.c.check_inhibited(args[-1],self,context=context)
+                        return 'inhibited'
                     if args[-1]=='reconcile':return outer.c.reconcile()
                     outer.c.stopped();return 'stopped'
                 if args[0]=='/usr/bin/systemctl':
                     if args[1]=='start':outer.c.reconcile(engage=True)
+                    if args[1]=='mask':
+                        for unit in (r.APP,r.UPDATER):
+                            mask=Path('/run/systemd/system')/unit
+                            if not mask.is_symlink():mask.symlink_to('/dev/null')
                     if args[1]=='daemon-reload':
                         self.reloads+=1
                         if fault=='restore':raise r.RollbackError('synthetic restoration interruption')
                     if args[1]=='stop' and args[-1]==r.UPDATER and fault=='updater':
                         outer.p.nft(outer.stale_script())
                         raise r.RollbackError('synthetic surviving updater')
-                    if args[1]=='show':return 'ActiveState=inactive\nMainPID=0\nControlPID=0\nTasksCurrent=0\n'
+                    if args[1]=='show':
+                        unit=args[2];exists=Path('/etc/systemd/system',unit).exists()
+                        properties=dict(Id=unit,LoadState='loaded' if exists else 'masked',
+                            ActiveState='inactive',SubState='dead',Job='',MainPID='0',ControlPID='0',
+                            TasksCurrent='[not set]',ControlGroup='',Slice='system.slice' if exists else '',
+                            InvocationID='',FragmentPath='/etc/systemd/system/'+unit if exists else '/dev/null',
+                            DropInPaths=(str(Path('/run/systemd/system')/(unit+'.d')/outer.c.INHIBIT_NAME)
+                              +(' '+str(outer.c.APP_GATE) if unit==r.APP else ' '+str(outer.c.UPDATER_GATE))) if exists else '',
+                            Restart='no',NeedDaemonReload='no',SuccessExitStatus='')
+                        return '\n'.join(k+'='+v for k,v in properties.items())+'\n'
                     return ''
                 if args[1]=='info':return 'fixture'
                 if args[1]=='ps':

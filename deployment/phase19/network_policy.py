@@ -5,6 +5,7 @@ Only the PolyMind-owned inet table is changed. Docker remains on iptables-nft.
 No socket content, credentials, DNS questions or subprocess stderr are logged.
 """
 import argparse
+import hashlib
 import ipaddress
 import json
 import math
@@ -119,18 +120,232 @@ def validate(doc):
 
 
 def private_json(path):
+    return policy_input(path)[1]
+
+
+def strict_json(raw):
+    def unique(items):
+        result = {}
+        for key, value in items:
+            if key in result:
+                raise PolicyError('duplicate input field')
+            result[key] = value
+        return result
+    return json.loads(raw, object_pairs_hook=unique)
+
+
+def protected_bytes(path, mode, limit, *, private_parent=False):
+    """Bounded pinned read; no supported writer may publish inputs during use."""
     path = Path(path)
-    for item in (path, *path.parents):
-        s = item.lstat()
-        if stat.S_ISLNK(s.st_mode) or s.st_uid != 0 or s.st_mode & 0o022:
-            raise PolicyError("untrusted custody")
-    if not path.is_file() or stat.S_IMODE(path.stat().st_mode) != 0o600 or path.stat().st_nlink != 1:
-        raise PolicyError("policy requires private root custody")
-    if stat.S_IMODE(path.parent.stat().st_mode) != 0o700:
-        raise PolicyError("policy directory requires private root custody")
-    if path.stat().st_size > 32768:
-        raise PolicyError("oversized policy")
-    return validate(json.loads(path.read_text()))
+    for parent in path.parents:
+        info = parent.lstat()
+        if not stat.S_ISDIR(info.st_mode) or info.st_uid != 0 or info.st_mode & 0o022:
+            raise PolicyError('untrusted input parent')
+    if private_parent and stat.S_IMODE(path.parent.lstat().st_mode) != 0o700:
+        raise PolicyError('private input parent required')
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC)
+    try:
+        def identity(info):
+            if (not stat.S_ISREG(info.st_mode) or info.st_uid != 0 or info.st_gid != 0
+                    or info.st_nlink != 1 or stat.S_IMODE(info.st_mode) != mode or info.st_size > limit):
+                raise PolicyError('untrusted input')
+            return (info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns)
+        first = identity(os.fstat(fd))
+        raw = os.read(fd, limit + 1)
+        if len(raw) != first[2] or len(raw) > limit or identity(os.fstat(fd)) != first or identity(path.lstat()) != first:
+            raise PolicyError('input changed during read')
+        return raw, first
+    finally:
+        os.close(fd)
+
+
+def load_program(raw, path):
+    """Compile EXACT captured source for both application and expected semantics.
+
+    This is the already reviewed, root-custodied installed policy program, not a
+    caller-selected dependency. Live program replacement is unsupported.
+    """
+    scope = {'__name__': 'polymind_policy_snapshot', '__file__': str(path)}
+    exec(compile(raw, str(path), 'exec', dont_inherit=True), scope)
+    return scope
+
+
+def policy_input(path):
+    raw, identity = protected_bytes(path, 0o600, 32768, private_parent=True)
+    return raw, validate(strict_json(raw)), identity
+
+
+def input_context(policy_raw, program_raw, cleared):
+    if set(cleared) != {'id', 'boot'}:
+        raise PolicyError('unbound bootstrap attempt')
+    return dict(version='phase19-bootstrap-input/1', id=cleared['id'], boot=cleared['boot'],
+                policy=hashlib.sha256(policy_raw).hexdigest(), program=hashlib.sha256(program_raw).hexdigest())
+
+
+def nft_tokens(raw):
+    """Only the bounded, non-escaped listing grammar emitted by this program.
+
+    Preserve rule boundaries and ordering. Never execute observed text. Unknown
+    nft printer dialects fail closed until reviewed against the guest version.
+    """
+    if len(raw) > 262144:
+        raise PolicyError('oversized enforcement listing')
+    raw = re.sub(r' # handle [0-9]+(?=\n|$)', '', raw)
+    if '\\' in raw or '#' in raw:
+        raise PolicyError('unsupported enforcement listing')
+    tokens, end = [], 0
+    for match in re.finditer(r'"[^"\n]*"|[{};,\n]|[^\s{};,"\\]+', raw):
+        if raw[end:match.start()].strip(): raise PolicyError('malformed enforcement token')
+        tokens.append(match[0]); end = match.end()
+    if raw[end:].strip(): raise PolicyError('malformed enforcement token')
+    return tokens
+
+
+def statements(tokens):
+    result, current, depth = [], [], 0
+    for token in tokens:
+        if token == '{': depth += 1
+        if token == '}': depth -= 1
+        if depth < 0: raise PolicyError('unbalanced enforcement')
+        if token in {'\n', ';'} and depth == 0:
+            if current: result.append(current); current = []
+        else:
+            current.append(token)
+    if depth: raise PolicyError('unbalanced enforcement')
+    if current: result.append(current)
+    return result
+
+
+def scalar(token):
+    return token[1:-1] if token.startswith('"') and token.endswith('"') else token
+
+
+def rule_tokens(tokens):
+    """Normalize printer equivalents only, never discard an expression."""
+    tokens = [token for token in tokens if token != '\n']
+    result, index = [], 0
+    while index < len(tokens):
+        token = tokens[index]
+        if token == 'counter' and tokens[index+1:index+2] == ['packets']:
+            values = tokens[index+1:index+5]
+            if (len(values) != 4 or values[2] != 'bytes'
+                    or any(not v.isdigit() or int(v) >= 2**64 for v in (values[1], values[3]))):
+                raise PolicyError('unsupported counter')
+            result.append('counter'); index += 5; continue
+        if token == '{':
+            end = tokens.index('}', index)
+            values = tokens[index + 1:end]
+            if (not values or any(t in {'{', '}', ';'} for t in values)
+                    or values[1::2] != [','] * (len(values)//2)
+                    or len(values) % 2 != 1 or len(set(values[::2])) != len(values[::2])):
+                raise PolicyError('unsupported anonymous set')
+            members = values[::2]
+            if result and result[-1] in {'iifname', 'oifname'}:
+                members = [scalar(member) for member in members]
+            result.append(('set', tuple(sorted(members)))); index = end + 1
+            continue
+        if tokens[index:index+2] == ['ct', 'state']:
+            result.extend(['ct', 'state']); index += 2
+            if tokens[index] != '{':
+                values = [tokens[index]]; index += 1
+                while index < len(tokens) and tokens[index] == ',':
+                    values.append(tokens[index + 1]); index += 2
+                result.append(('set', tuple(sorted(values))))
+            continue
+        if tokens[index:index+2] == ['meta', 'time']:
+            operator, value = tokens[index+2:index+4]
+            value = scalar(value)
+            if operator not in {'<', '>='}: raise PolicyError('unsupported time guard')
+            if not value.isdigit():
+                value = str(int(datetime.strptime(value, '%Y-%m-%d %H:%M:%S').replace(tzinfo=timezone.utc).timestamp()))
+            result.extend(['meta', 'time', operator, value]); index += 4
+            continue
+        if result and isinstance(result[-1], str) and result[-1] in {'iifname', 'oifname', 'prefix'}:
+            token = scalar(token)
+        result.append(token); index += 1
+    return tuple(result)
+
+
+def enforcement_model(raw):
+    if len(raw) > 262144: raise PolicyError('oversized enforcement listing')
+    tokens = nft_tokens(raw.strip())
+    if tokens[:4] != ['table', 'inet', TABLE, '{'] or tokens[-1:] != ['}']:
+        raise PolicyError('unverified enforcement table')
+    model = {'table': None, 'sets': {}, 'chains': {}}
+    for item in statements(tokens[4:-1]):
+        if item[:1] == ['comment'] and len(item) == 2 and model['table'] is None:
+            model['table'] = scalar(item[1]); continue
+        if len(item) < 4 or item[0] not in {'chain', 'set'} or item[2] != '{' or item[-1] != '}':
+            raise PolicyError('unexpected enforcement object')
+        kind, name = item[:2]
+        dest = model['chains' if kind == 'chain' else 'sets']
+        if name in dest: raise PolicyError('duplicate enforcement object')
+        body = statements(item[3:-1])
+        if kind == 'set':
+            config = {}
+            for setting in body:
+                key, value = setting[0], setting[1:]
+                if key in config or key not in {'type', 'flags', 'timeout'}:
+                    raise PolicyError('unexpected set configuration')
+                if key == 'timeout':
+                    if len(value) != 1: raise PolicyError('unsupported set timeout')
+                    match = re.fullmatch(r'([1-9][0-9]*)([smh])', value[0])
+                    if not match: raise PolicyError('unsupported set timeout')
+                    value = [str(int(match[1]) * {'s':1, 'm':60, 'h':3600}[match[2]])]
+                config[key] = tuple(value)
+            dest[name] = config
+        else:
+            config, expressions = {}, []
+            for line in body:
+                if line[0] in {'type', 'policy'}:
+                    if line[0] in config: raise PolicyError('duplicate chain configuration')
+                    config[line[0]] = tuple(line[1:])
+                else:
+                    expressions.append(rule_tokens(line))
+            dest[name] = {'config': config, 'rules': expressions}
+    return model
+
+
+def expected_enforcement(doc):
+    generated = rules(doc)
+    prefix = f'add table inet {TABLE}\ndelete table inet {TABLE}\n'
+    if not generated.startswith(prefix): raise PolicyError('unsupported generator')
+    return enforcement_model(generated[len(prefix):])
+
+
+def validated_enforcement(doc, observed, *, now=None):
+    """Expected authority is rules(doc), never the observed kernel listing."""
+    expected, actual = expected_enforcement(doc), enforcement_model(observed)
+    now = time.time() if now is None else now
+    if actual['chains'].keys() != expected['chains'].keys():
+        raise PolicyError('unexpected enforcement chains')
+    for profile in PROFILES:
+        for direction in ('live', 'reply'):
+            chain = actual['chains'][profile + '_' + direction]
+            if not chain['rules']: continue
+            if len(chain['rules']) != 1: raise PolicyError('unexpected dynamic rule count')
+            rule = chain['rules'][0]
+            if len(rule) < 4 or rule[:3] != ('meta', 'time', '<') or not rule[3].isdigit():
+                raise PolicyError('unverified dynamic guard')
+            deadline = int(rule[3])
+            if deadline > min(utc(doc['window']['until']), utc(doc['valid_until']), now + MAX_AGE):
+                raise PolicyError('unbounded dynamic permission')
+            if deadline > now and not utc(doc['window']['from']) <= now < utc(doc['window']['until']):
+                raise PolicyError('dynamic permission outside window')
+            if profile == 'provider' and not doc['window']['provider_enabled']:
+                raise PolicyError('disabled dynamic provider')
+            sample = Snapshot(); sample[profile] = [('93.184.216.10', 1)]; sample.deadlines[profile] = deadline
+            script = replace_sets(sample, selected=(profile,))
+            prefix = f'add rule inet {TABLE} {profile}_{direction} '
+            template = [line[len(prefix):] for line in script.splitlines() if line.startswith(prefix)]
+            if len(template) != 1 or rule != rule_tokens(nft_tokens(template[0])):
+                raise PolicyError('unverified dynamic permission')
+            chain['rules'] = []  # Only the COMPLETE generated guarded rule is variable.
+    if actual != expected:
+        raise PolicyError('enforcement does not correspond to applied policy')
+    return hashlib.sha256(json.dumps(expected, sort_keys=True, separators=(',', ':')).encode()).hexdigest()
+
+
 
 
 def parse_answer(text, approved, kind, denied):
@@ -461,7 +676,7 @@ def bootstrap(doc):
     nft(rules(doc))
 
 
-def main():
+def main(*, program=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action", choices=("bootstrap", "watch", "withdraw"))
     parser.add_argument("policy", type=Path)
@@ -469,10 +684,29 @@ def main():
     if os.geteuid() != 0:
         raise SystemExit("root custody required")
     try:
-        doc = private_json(args.policy)
+        if args.action == "bootstrap":
+            if program is None:
+                raise PolicyError("captured executable source required")
+            policy_raw, doc, policy_identity = policy_input(args.policy)
+        else:
+            doc = private_json(args.policy)
         containment_phase()  # Restore independent denial before ordinary bootstrap.
         if args.action == "bootstrap":
-            bootstrap(doc)
+            # Clear stale evidence before attempting a fresh bootstrap. Publish
+            # only after the actual kernel transaction succeeded. Dependent gates
+            # independently verify this record and the current immutable rules.
+            cleared = strict_json(command(["/usr/bin/python3", "-I", CONTAINMENT, "bootstrap-clear"], timeout=15))
+            source, source_identity = program
+            context = input_context(policy_raw, source, cleared)
+            def unchanged():
+                if (policy_input(args.policy) != (policy_raw, doc, policy_identity)
+                        or protected_bytes(Path(__file__), 0o644, 65536) != (source, source_identity)):
+                    raise PolicyError("bootstrap inputs changed")
+            unchanged()
+            bootstrap(doc)  # Uses the document parsed from the captured bytes.
+            unchanged()
+            command(["/usr/bin/python3", "-I", CONTAINMENT, "--context-stdin", "bootstrap-record"],
+                    data=json.dumps(context), timeout=15)
         elif args.action == "withdraw":
             nft(replace_sets({}))
         else:
@@ -504,5 +738,16 @@ def main():
         raise SystemExit("network-policy: closed; operator review required") from None
 
 
+def entrypoint():
+    # Python may have initially loaded a different pathname revision. All actual
+    # application/generation below runs from this exact captured/compiled source.
+    source = protected_bytes(Path(__file__), 0o644, 65536)
+    captured = load_program(source[0], Path(__file__))
+    captured['main'](program=source)
+
+
 if __name__ == "__main__":
-    main()
+    try:
+        entrypoint()
+    except (OSError, ValueError, SyntaxError):
+        raise SystemExit("network-policy: closed; operator review required") from None
