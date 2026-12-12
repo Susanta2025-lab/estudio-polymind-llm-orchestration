@@ -68,10 +68,23 @@ def unused_manager_names():
             if entry.name in {'service.d','slice.d'} and entry.is_dir():
                 if any(Path(entry.path).iterdir()):
                     raise ValueError('global drop-ins make fixture identity ambiguous')
-    # Success + empty filtered lists, not an error string interpreted as absence.
+    # v255 list-unit-files fails on zero matches. Include the guest's installed
+    # Docker unit as a positive control; NEVER interpret exit 1 as absence.
     for command in ('list-units', 'list-unit-files', 'list-jobs'):
-        output = systemctl_raw(command, '--all', '--full', '--no-legend', '--no-pager', *UNITS)
-        if output.strip():
+        patterns = ('docker.service', *UNITS) if command == 'list-unit-files' else UNITS
+        output = systemctl_raw(command, '--all', '--full', '--no-legend', '--no-pager', *patterns)
+        if command == 'list-unit-files':
+            rows = [line.split() for line in output.splitlines()]
+            if len(rows) != 1 or len(rows[0]) != 3 or rows[0][0] != 'docker.service':
+                raise ValueError('fixture unit-file conflict or missing/ambiguous discovery control')
+            # Validate the v255 columns, without requiring Docker enablement.
+            # This control proves enumeration availability, not Docker health.
+            if (rows[0][1] not in {'enabled', 'enabled-runtime', 'linked', 'linked-runtime',
+                                  'alias', 'masked', 'masked-runtime', 'static', 'disabled',
+                                  'indirect', 'generated', 'transient'}
+                    or rows[0][2] not in {'enabled', 'disabled', 'ignored', '-'}):
+                raise ValueError('invalid unit-file discovery control state/preset')
+        elif output.strip():
             raise ValueError('fixture name already installed, loaded, aliased or queued')
 
 

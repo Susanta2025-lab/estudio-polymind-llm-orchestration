@@ -311,11 +311,13 @@ def test_r04_unused_manager_names_before_any_creation(tmp_path,monkeypatch,sourc
         calls.append(args)
         if args[0]=='show':return str(directory)+'\n'
         if args[0]==source:return 'occupied fixture identity\n'
+        if args[0]=='list-unit-files':return 'docker.service enabled enabled\n'
         return ''
     monkeypatch.setattr(p,'systemctl_raw',raw)
     with pytest.raises(ValueError):p.unused_manager_names()
     assert not (tmp_path/'work').exists()
     assert all(args[0] not in {'stop','start','daemon-reload'} for args in calls)
+    if source.startswith('list-'):assert calls[-1][0]==source
 
 
 def test_r04_negative_control_v2_path_checks_miss_vendor(tmp_path,monkeypatch):
@@ -707,3 +709,111 @@ def test_r05_unreviewed_replacement_program_is_not_executed_as_authority(bootstr
     with pytest.raises(c.ContainmentError,match='UNREVIEWED_POLICY_PROGRAM'):
         c.bootstrap_admission('record',bootstrap.run,context=applied_context(bootstrap))
     assert not sentinel.exists() and not c.BOOTSTRAP.exists()
+
+
+@pytest.fixture
+def guest_discovery(tmp_path,monkeypatch):
+    """Model v255 query exit semantics; never call host systemctl or prepare."""
+    p=load_probe();directory=tmp_path/'unit-search';directory.mkdir()
+    state=SimpleNamespace(probe=p,directory=directory,calls=[],faults={},
+        output={'show':str(directory)+'\n','list-units':'',
+                'list-unit-files':'docker.service enabled enabled\n','list-jobs':''},codes={})
+    def run(argv,**kwargs):
+        state.calls.append(argv)
+        assert argv[0]=='/usr/bin/systemctl'
+        assert kwargs==dict(text=True,capture_output=True,timeout=20,check=True)
+        command=argv[1]
+        if command in state.faults:raise state.faults[command]
+        output=state.output[command];code=state.codes.get(command,0)
+        if command=='list-unit-files' and 'docker.service' not in argv:
+            # Exact observed old failure: unused-only patterns, no matches.
+            output='';code=1
+        if code:
+            raise subprocess.CalledProcessError(code,argv,output=output,stderr='synthetic command error')
+        return subprocess.CompletedProcess(argv,code,stdout=output,stderr='')
+    monkeypatch.setattr(p.subprocess,'run',run)
+    return state
+
+
+def test_guest_discovery_absent_names_require_successful_positive_control(guest_discovery):
+    state=guest_discovery;p=state.probe
+    p.unused_manager_names()
+    assert [args[1] for args in state.calls]==['show','list-units','list-unit-files','list-jobs']
+    for args in state.calls[1:]:
+        expected=('docker.service',*p.UNITS) if args[1]=='list-unit-files' else p.UNITS
+        assert args[2:]==['--all','--full','--no-legend','--no-pager',*expected]
+    assert list(state.directory.iterdir())==[]
+
+
+@pytest.mark.parametrize('command',['list-units','list-unit-files','list-jobs'])
+@pytest.mark.parametrize('unit_index',range(8))
+def test_guest_discovery_any_existing_fixture_is_rejected(guest_discovery,command,unit_index):
+    state=guest_discovery;unit=state.probe.UNITS[unit_index]
+    # Unit-files now returns the positive control AND the conflicting fixture.
+    conflict=unit+' disabled enabled\n'
+    state.output[command]=(state.output[command] if command=='list-unit-files' else '')+conflict
+    with pytest.raises(ValueError):state.probe.unused_manager_names()
+    assert state.calls[-1][1]==command
+    assert list(state.directory.iterdir())==[]
+
+
+@pytest.mark.parametrize('output',[
+    '', '\n', 'docker.service\n', 'docker.service enabled\n',
+    'docker.service enabled enabled extra\n', 'docker.socket enabled enabled\n',
+    'docker.service unknown enabled\n', 'docker.service bad enabled\n',
+    'docker.service enabled unknown\n', 'docker.service enabled n/a\n',
+    'docker.service enabled enabled\ndocker.service enabled enabled\n',
+    'UNIT FILE STATE PRESET\ndocker.service enabled enabled\n',
+    '\x1b[32mdocker.service\x1b[0m enabled enabled\n',
+    'docker.service enabled enabled\n\n',
+    'b03-proof-oneshot.service disabled enabled\n',
+    'Failed to list unit files: connection error\n',
+])
+def test_guest_discovery_missing_or_malformed_control_fails_closed(guest_discovery,output):
+    state=guest_discovery;state.output['list-unit-files']=output
+    with pytest.raises(ValueError):state.probe.unused_manager_names()
+    assert state.calls[-1][1]=='list-unit-files'
+
+
+@pytest.mark.parametrize('state,preset',[
+    ('enabled','enabled'),('disabled','enabled'),('enabled-runtime','disabled'),
+    ('linked','ignored'),('linked-runtime','disabled'),('alias','-'),('masked','enabled'),
+    ('masked-runtime','disabled'),('static','-'),('indirect','enabled'),
+    ('generated','-'),('transient','-'),
+])
+def test_guest_discovery_control_does_not_require_docker_enablement(guest_discovery,state,preset):
+    guest_discovery.output['list-unit-files']=f'docker.service {state} {preset}\n'
+    guest_discovery.probe.unused_manager_names()
+
+
+@pytest.mark.parametrize('command',['show','list-units','list-unit-files','list-jobs'])
+@pytest.mark.parametrize('code',[1,2,255])
+def test_guest_discovery_nonzero_commands_remain_errors(guest_discovery,command,code):
+    state=guest_discovery;state.codes[command]=code
+    # Even exit 1 with empty output, or with an apparently valid Docker row,
+    # remains a real error; the raw wrapper is unchanged.
+    with pytest.raises(subprocess.CalledProcessError) as failure:state.probe.unused_manager_names()
+    assert failure.value.returncode==code and state.calls[-1][1]==command
+
+
+@pytest.mark.parametrize('command',['show','list-units','list-unit-files','list-jobs'])
+@pytest.mark.parametrize('fault',['timeout','oversized','permission'])
+def test_guest_discovery_command_bounds_and_access_fail_closed(guest_discovery,command,fault):
+    state=guest_discovery
+    if fault=='timeout':state.faults[command]=subprocess.TimeoutExpired('synthetic systemctl',20)
+    elif fault=='permission':state.faults[command]=PermissionError('synthetic systemctl access denial')
+    else:state.output[command]='x'*65537
+    with pytest.raises((ValueError,subprocess.TimeoutExpired,PermissionError)):
+        state.probe.unused_manager_names()
+    assert state.calls[-1][1]==command
+
+
+@pytest.mark.parametrize('conflict',['vendor','generated','transient','alias','dropin'])
+def test_guest_discovery_preserves_path_conflicts_before_manager_queries(guest_discovery,conflict):
+    state=guest_discovery;p=state.probe
+    if conflict in {'vendor','generated','transient'}:
+        (state.directory/p.APP).write_text('[Service]\nExecStart=/usr/bin/true\n')
+    elif conflict=='alias':(state.directory/'foreign-alias.service').symlink_to(p.APP)
+    else:(state.directory/(p.APP+'.d')).mkdir()
+    with pytest.raises(ValueError):p.unused_manager_names()
+    assert [args[1] for args in state.calls]==['show']
