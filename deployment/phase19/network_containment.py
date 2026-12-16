@@ -501,22 +501,29 @@ def proof_context(context, run):
 
 
 def effective_inhibition(unit, data, context=None):
-    """PID1-loaded paths + exact trusted bytes + no pending reload.
+    """Prove loaded inhibition or transaction-bound masked restoration.
 
     No unreviewed drop-ins are allowed, including global/type/higher-precedence
     overrides. The final non-trigger condition is ANDed with fragment conditions.
     A later reset cannot hide in another accepted drop-in.
     """
-    if data['NeedDaemonReload'] != 'no':
+    masked = data.get('LoadState') == 'masked'
+    # Authority precedes compatibility for masked units, including compound faults.
+    if masked and (context is None or context['definition'] is not None or not context['prior']):
+        raise ContainmentError('UNBOUND_MASKED_UNIT')
+    if data['NeedDaemonReload'] not in ({'no', 'yes'} if masked else {'no'}):
         raise ContainmentError('CONFIGURATION_NOT_LOADED')
     if unit == UPDATER and data['SuccessExitStatus'] != '':
         raise ContainmentError('UNSAFE_CONDITION_SUCCESS_STATUS')
     if unit == UPDATER and trusted(UPDATER_GATE, 0o644) != UPDATER_GATE_RAW:
         raise ContainmentError('UPDATER_PERSISTENT_GATE_CHANGED')
     fragment = SYSTEM/unit
-    if data['LoadState'] == 'masked':
-        if context is None or context['definition'] is not None or not context['prior']:
-            raise ContainmentError('UNBOUND_MASKED_UNIT')
+    if masked:
+        # v255 can report a reload recommendation for a mask with retained
+        # drop-ins. Prove the mask independently; never infer loaded config from
+        # that flag. This path is terminal-only and still needs quiet()'s kernel
+        # proof before any shutdown acknowledgement.
+        terminal(unit, data)
         # Never infer absence through Path.exists(), which follows symlinks.
         try:
             fragment.lstat()
@@ -534,15 +541,17 @@ def effective_inhibition(unit, data, context=None):
                 or mask.readlink() != Path('/dev/null')
                 or data['FragmentPath'] not in {str(mask), '/dev/null'}):
             raise ContainmentError('UNVERIFIED_RUNTIME_MASK')
-        return ('masked', info.st_dev, info.st_ino)
-    if data['LoadState'] != 'loaded' or data['FragmentPath'] != str(fragment):
-        raise ContainmentError('UNEXPECTED_UNIT_DEFINITION')
-    mode = stat.S_IMODE(fragment.lstat().st_mode)
-    if mode not in {0o600, 0o644}:
-        raise ContainmentError('UNSUPPORTED_UNIT_MODE')
-    raw = trusted(fragment, mode)
-    if context is not None and digest(raw) != context['definition']:
-        raise ContainmentError('UNIT_DEFINITION_CHANGED')
+        identity = ('masked', info.st_dev, info.st_ino)
+    else:
+        if data['LoadState'] != 'loaded' or data['FragmentPath'] != str(fragment):
+            raise ContainmentError('UNEXPECTED_UNIT_DEFINITION')
+        mode = stat.S_IMODE(fragment.lstat().st_mode)
+        if mode not in {0o600, 0o644}:
+            raise ContainmentError('UNSUPPORTED_UNIT_MODE')
+        raw = trusted(fragment, mode)
+        if context is not None and digest(raw) != context['definition']:
+            raise ContainmentError('UNIT_DEFINITION_CHANGED')
+        identity = ('loaded', digest(raw))
     dropin = RUNTIME/(unit + '.d')/INHIBIT_NAME
     expected = [str(dropin)]
     if unit == APP:
@@ -555,7 +564,7 @@ def effective_inhibition(unit, data, context=None):
     if trusted(dropin, 0o644) != INHIBIT_RAW or data['Restart'] != 'no':
         raise ContainmentError('INHIBITION_NOT_EFFECTIVE')
     # read_state() in proof_context establishes marker custody/content/phase.
-    return ('loaded', digest(raw), tuple(sorted(paths)))
+    return (*identity, tuple(sorted(paths)))
 
 
 def check_inhibited(unit, run, *, context=None):
@@ -564,7 +573,11 @@ def check_inhibited(unit, run, *, context=None):
     run = run if isinstance(run, Operations) else Operations(run)
     with proof_context(context, run):
         data = properties(unit, run)
-        effective_inhibition(unit, data, context)
+        identity = effective_inhibition(unit, data, context)
+        if data['LoadState'] == 'masked':
+            last = properties(unit, run)
+            if data != last or effective_inhibition(unit, last, context) != identity:
+                raise ContainmentError('LIFECYCLE_OR_IDENTITY_CHANGED')
         run.check()
 
 

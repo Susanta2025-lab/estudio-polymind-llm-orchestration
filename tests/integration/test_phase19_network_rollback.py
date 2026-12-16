@@ -167,10 +167,10 @@ class RollbackFixture(unittest.TestCase):
                             ActiveState='active' if live else 'inactive',SubState='running' if live else 'dead',
                             Job='',MainPID='12' if live else '0',ControlPID='0',TasksCurrent='[not set]',
                             ControlGroup='',Slice='system.slice' if exists else '',InvocationID='',
-                            FragmentPath='/etc/systemd/system/'+unit if exists else '/dev/null',
+                            FragmentPath='/etc/systemd/system/'+unit if exists else '/run/systemd/system/'+unit,
                             DropInPaths=(str(Path('/run/systemd/system')/(unit+'.d')/outer.c.INHIBIT_NAME)
-                              +(' '+str(outer.c.APP_GATE) if unit==p.APP else ' '+str(outer.c.UPDATER_GATE))) if exists else '',
-                            Restart='no',NeedDaemonReload='no',SuccessExitStatus='')
+                              +(' '+str(outer.c.APP_GATE) if unit==p.APP else ' '+str(outer.c.UPDATER_GATE))),
+                            Restart='no',NeedDaemonReload='no' if exists else 'yes',SuccessExitStatus='')
                         return '\n'.join(k+'='+v for k,v in properties.items())+'\n'
                     return ""
                 if args[0] == '/usr/bin/python3':
@@ -526,13 +526,13 @@ def test_offline_uncertain_lifecycle_prevents_unsafe_restore(offline_callback,fa
     if fault in {p.APP,'join'}:assert ('/usr/bin/systemctl','stop',p.UPDATER) not in calls
 
 
-@pytest.mark.parametrize('before',[None,'d'*64])
+@pytest.mark.parametrize('before',[(None,None),('d'*64,'d'*64),(None,'d'*64),('d'*64,None)])
 def test_offline_approved_restoration_context_and_repeat_refusal(offline_callback,before):
     p,calls,files,manifest,Run=offline_callback
-    for unit in (p.APP,p.UPDATER):manifest['files']['/etc/systemd/system/'+unit]['before_sha256']=before
+    for unit,value in zip((p.APP,p.UPDATER),before):manifest['files']['/etc/systemd/system/'+unit]['before_sha256']=value
     run=Run();p.execute(Path('/synthetic/manifest.json'),run)
     assert all(proof['prior'] for _,proof in run.proofs[-2:])
-    assert all(proof['definition']==before for _,proof in run.proofs[-2:])
+    assert [proof['definition'] for _,proof in run.proofs[-2:]]==list(before)
     assert ('/usr/bin/systemctl','disable',p.APP,p.UPDATER) in calls
     first_delete=next(i for i,c in enumerate(calls) if c[:3]==('/usr/sbin/nft','delete','table'))
     assert len([c for c in calls[:first_delete] if c[-2:]==('check-stopped',p.UPDATER)])==2

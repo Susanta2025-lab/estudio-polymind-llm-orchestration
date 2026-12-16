@@ -16,9 +16,13 @@ import fcntl
 from itertools import islice
 import subprocess
 import time
+import tempfile
+from datetime import datetime, timezone
 from pathlib import Path
 
 WORK = Path('/run/b03-shutdown-proof-v2')
+EVIDENCE = Path('/var/lib/b03-shutdown-proof-evidence')
+TRANSCRIPT_LIMIT = 1024 * 1024
 APP = 'b03-proof-oneshot.service'
 UPDATER = 'b03-proof-exec.service'
 SLICE = 'system-b03proofempty.slice'
@@ -30,6 +34,152 @@ DEPENDENT = 'b03-proof-dependent.service'
 UNITS = (APP, UPDATER, SLICE, CHILD, READER, FAILED, TIMED_OUT, DEPENDENT)
 SYSTEM = Path('/etc/systemd/system')
 RUNTIME = Path('/run/systemd/system')
+
+
+def evidence_directory(path, *, private=False):
+    info = path.lstat()
+    assert stat.S_ISDIR(info.st_mode) and info.st_uid == info.st_gid == 0 and not info.st_mode & 0o022
+    if private:
+        assert stat.S_IMODE(info.st_mode) == 0o700
+
+
+def read_evidence(path, limit=65536):
+    """Bounded no-follow read; reject replacement or mutation during observation."""
+    for parent in path.parents:
+        evidence_directory(parent)
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC)
+    try:
+        info = os.fstat(fd)
+        assert (stat.S_ISREG(info.st_mode) and info.st_uid == info.st_gid == 0
+                and info.st_nlink == 1 and not info.st_mode & 0o022 and info.st_size <= limit), 'untrusted/oversized evidence: '+path.name
+        raw = os.read(fd, limit + 1)
+        after = os.fstat(fd)
+        fields = ('st_dev', 'st_ino', 'st_size', 'st_mtime_ns', 'st_ctime_ns')
+        identity = tuple(getattr(info, key) for key in fields)
+        assert len(raw) == info.st_size and identity == tuple(getattr(after, key) for key in fields), 'changing evidence: '+path.name
+        leaf = path.lstat()
+        assert (leaf.st_dev, leaf.st_ino) == (info.st_dev, info.st_ino), 'replaced evidence: '+path.name
+        return raw, identity
+    finally:
+        os.close(fd)
+
+
+def sync_directory(path):
+    fd = os.open(path, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
+def persistent_disk(path):
+    result = subprocess.run(['/usr/bin/findmnt', '--noheadings', '--output', 'FSTYPE,SOURCE', '--target', str(path)],
+                            text=True, capture_output=True, check=True, timeout=5).stdout
+    fields = result.split()
+    assert len(fields) == 2 and fields[0] in {'ext4', 'xfs', 'btrfs'} and fields[1].startswith('/dev/'), 'persistent local disk not established: STOP'
+    return result
+
+
+def evidence_destination(base):
+    for parent in (base.parent, *base.parent.parents):
+        evidence_directory(parent)
+    mount = persistent_disk(base.parent)
+    base.mkdir(mode=0o700, exist_ok=True)
+    evidence_directory(base, private=True)
+    assert persistent_disk(base) == mount
+    return Path(tempfile.mkdtemp(prefix=datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ-'), dir=base))
+
+
+def preserve_transcript():
+    """Quiesce the recorder first. Receipt binds the entire persistent snapshot."""
+    transaction = owner()
+    source, _ = read_evidence(WORK/'terminal.log', TRANSCRIPT_LIMIT)
+    receipt = WORK/'transcript-receipt.json'
+    if receipt.exists() or receipt.is_symlink():
+        record = control_json(receipt.name)
+    else:
+        out = evidence_destination(EVIDENCE)
+        target = out/'terminal.log'
+        with target.open('xb') as stream:
+            os.fchmod(stream.fileno(), 0o600)
+            stream.write(source); stream.flush(); os.fsync(stream.fileno())
+        copied, _ = read_evidence(target, TRANSCRIPT_LIMIT)
+        assert copied == source
+        record = dict(version='b03-transcript/1', owner=transaction, copy=str(target),
+                      size=len(source), sha256=hashlib.sha256(source).hexdigest())
+        with (out/'receipt.json').open('x') as stream:
+            os.fchmod(stream.fileno(), 0o600)
+            json.dump(record, stream, sort_keys=True); stream.flush(); os.fsync(stream.fileno())
+        sync_directory(out); sync_directory(EVIDENCE)
+        # A partial receipt refuses recovery; it never grants removal authority.
+        with receipt.open('x') as stream:
+            os.fchmod(stream.fileno(), 0o600)
+            json.dump(record, stream, sort_keys=True); stream.flush(); os.fsync(stream.fileno())
+        sync_directory(WORK)
+    assert set(record) == {'version', 'owner', 'copy', 'size', 'sha256'}
+    target = Path(record['copy'])
+    assert record['version'] == 'b03-transcript/1' and record['owner'] == transaction
+    assert target.name == 'terminal.log' and target.parent.parent == EVIDENCE and '..' not in target.parts
+    assert persistent_disk(target.parent) == persistent_disk(EVIDENCE)
+    copied, _ = read_evidence(target, TRANSCRIPT_LIMIT)
+    assert read_evidence(WORK/'terminal.log', TRANSCRIPT_LIMIT)[0] == source, 'transcript changed during custody: STOP'
+    assert source == copied and len(copied) == record['size'] and hashlib.sha256(copied).hexdigest() == record['sha256'], 'transcript changed after custody: STOP'
+    return record
+
+
+def preserve(workspace, base):
+    evidence_directory(workspace, private=True)
+    out = evidence_destination(base)
+    names=('probe.py','network_containment.py','trial.py','owner.json','owned.json','masks.json','complete',
+           'terminal.log','transcript-receipt.json','stages.jsonl','post.jsonl','recovery-plan.json','.recovery-plan-pending','recovery-evidence.tar','.recovery-evidence-staging.tar',
+           'fixture-policy.json','bootstrap-program.py','enforcement.json','docker-gate.conf',
+           'condition-denied','dependent-started','bootstrap-b03-proof-oneshot.service',
+           'bootstrap-b03-proof-exec.service','containment/seal.json','containment/state.json',
+           'containment/lock','bootstrap/bootstrap.json')
+    payload={};records={}
+    for name in names:
+        path=workspace/name;limit=TRANSCRIPT_LIMIT if name=='terminal.log' else 4*1024*1024 if name in {'recovery-evidence.tar','.recovery-evidence-staging.tar'} else 65536
+        try:
+            raw,identity=read_evidence(path,limit)
+            info=path.lstat()
+            target=out/name;target.parent.mkdir(mode=0o700,parents=True,exist_ok=True)
+            with target.open('xb') as stream:
+                os.fchmod(stream.fileno(),0o600);stream.write(raw);stream.flush();os.fsync(stream.fileno())
+            payload[name]=raw
+            records[name]=dict(status='COPIED',sha256=hashlib.sha256(raw).hexdigest(),device=info.st_dev,
+                               inode=info.st_ino,mode=oct(stat.S_IMODE(info.st_mode)),size=len(raw))
+        except FileNotFoundError:records[name]=dict(status='MISSING')
+        except (OSError,AssertionError) as exc:records[name]=dict(status='NOT_COPIED',reason=type(exc).__name__)
+    def pairs(items):
+        result={}
+        for key,value in items:
+            assert key not in result;result[key]=value
+        return result
+    binding='ARCHIVE_WITHOUT_JOURNAL' if 'recovery-evidence.tar' in payload else 'NO_JOURNAL'
+    if records['recovery-plan.json']['status']=='NOT_COPIED':binding='JOURNAL_NOT_COPIED'
+    if 'recovery-plan.json' in payload:
+        try:
+            plan=json.loads(payload['recovery-plan.json'],object_pairs_hook=pairs)
+            assert plan['version']=='b03-scoped-recovery/1' and type(plan['complete']) is bool
+            assert plan['owner']==json.loads(payload['owner.json'],object_pairs_hook=pairs)
+            assert plan['ledger']==json.loads(payload['owned.json'],object_pairs_hook=pairs)
+            assert plan['archive_sha256']==records['recovery-evidence.tar']['sha256']
+            binding='IDENTITIES_MATCH_COMPLETE' if plan['complete'] else 'IDENTITIES_MATCH_INCOMPLETE'
+        except (KeyError,ValueError,TypeError,AssertionError):binding='INVALID_OR_INCOMPLETE'
+    if '.recovery-plan-pending' in payload:binding+='_WITH_PENDING_PUBLICATION'
+    for name,raw in payload.items():assert hashlib.sha256((out/name).read_bytes()).hexdigest()==records[name]['sha256']
+    manifest=dict(version='b03-fixture-evidence/1',utc=datetime.now(timezone.utc).isoformat(),files=records,
+                  recovery_identity_check=binding,
+                  limitations='Evidence only; identity match does not authenticate recovery. Missing/unreadable files remain unresolved. Never resume ambiguous preparation, unjournaled deletion, interrupted publication or lost manager cache binding. No completion or approval is granted. Retain the terminal STOP and obtain separately reviewed recovery.')
+    raw=(json.dumps(manifest,sort_keys=True,indent=2)+'\n').encode()
+    with (out/'manifest.json').open('xb') as stream:
+        os.fchmod(stream.fileno(),0o600);stream.write(raw);stream.flush();os.fsync(stream.fileno())
+    assert (out/'manifest.json').read_bytes()==raw
+    # The manifest is also the small size/hash receipt for the full transcript.
+    for directory in sorted({out,base,base.parent,*[f.parent for f in out.rglob('*') if f.is_file()]},key=lambda p:len(p.parts),reverse=True):
+        sync_directory(directory)
+    print('PRESERVED_EVIDENCE',out,'MANIFEST_SHA256',hashlib.sha256(raw).hexdigest(),binding,flush=True)
+    return out,manifest
 
 
 MANAGER_FIELDS = ('Id', 'Names', 'LoadState', 'ActiveState', 'SubState', 'Job',
@@ -327,7 +477,7 @@ def main():
         with c.locked():
             c.read_state()
         for unit in (APP, UPDATER):
-            command = '/usr/bin/true' if unit == APP else '/usr/bin/sleep 120'
+            command = '/usr/bin/true' if unit == APP else '/usr/bin/sleep infinity'
             kind = 'oneshot\nRemainAfterExit=yes\nExecStop=/usr/bin/true' if unit == APP else 'exec'
             publish(SYSTEM/unit, f'[Service]\nType={kind}\nTasksAccounting=yes\nRestart=on-failure\n'
                     f'ExecCondition=/usr/bin/python3 -I {WORK}/probe.py condition\n'+
@@ -356,9 +506,9 @@ def main():
         c.guard_exists=lambda run:False
         if args.stage=='bootstrap':
             cleared=c.bootstrap_admission('clear')
-            context=dict(version='phase19-bootstrap-input/1',id=cleared['id'],boot=cleared['boot'],
+            bootstrap_context=dict(version='phase19-bootstrap-input/1',id=cleared['id'],boot=cleared['boot'],
                          policy=c.digest(c.trusted(c.POLICY)),program=c.digest(c.trusted(c.POLICY_PROGRAM,0o644)))
-            c.bootstrap_admission('record',context=context)
+            c.bootstrap_admission('record',context=bootstrap_context)
         else:
             c.bootstrap_admission('check')
     elif args.stage == 'dependency':

@@ -325,8 +325,8 @@ program replacement requires a matching reviewed helper digest plus prospective 
 generated controls remain unchanged; helper/program identities and the volatile version must be
 reconciled prospectively.
 
-After each relevant daemon-reload, the helper checks Id, loaded fragment, NeedDaemonReload=no,
-the exact allowlisted DropInPaths, trusted file bytes and effective Restart=no. Unexpected global,
+For ordinary loaded units after each relevant daemon-reload, the helper checks Id, loaded fragment,
+NeedDaemonReload=no, the exact allowlisted DropInPaths, trusted file bytes and effective Restart=no. Unexpected global,
 higher-precedence, later-ordered or reset-capable drop-ins are refused rather than guessed safe.
 The known application gate contains no condition reset. The runtime condition is an ANDed false
 start condition; stopping an already-running service still invokes its legitimate stop hooks.
@@ -364,8 +364,15 @@ at their respective existing ordering points. The helper's internal stdin contex
 boot and expected definition; the callback sets prior=true only after exact successful acknowledgement.
 Approved absent originals require a verified effective runtime mask, actual absence of the installed
 local definition, the prior proof in the same callback transaction, terminal lifecycle and kernel
-proof. Unexpected not-found is always refused. Loaded originals must match their approved before
-hash. No stopped token is persisted. Repeating rollback after definitions were restored refuses
+proof. On this narrowly bound masked path only, NeedDaemonReload=yes is not used as configuration
+loading evidence: systemd v255.4 can recommend reload for a mask with retained drop-ins. The helper
+instead requires the trusted /dev/null runtime mask and matching PID1 fragment, exact retained
+expected drop-ins/bytes, persistent gate integrity and Restart=no. Two inhibition observations pin
+the mask identity; shutdown still requires quiet() and its independent kernel proof. Unbound masked
+units reject with UNBOUND_MASKED_UNIT before reload/status faults; quiet() still rejects nonterminal
+state first. Malformed restoration contexts fail before either predicate. Loaded units retain their
+configuration-error precedence. No general reload bypass or new rollback authority is introduced.
+Unexpected not-found is always refused. Loaded originals must match their approved before hash. No stopped token is persisted. Repeating rollback after definitions were restored refuses
 without recreating files; use supervised recovery. Independent containment remains terminal.
 
 Helper filesystem and command observations share eight seconds after lock acquisition; lock wait
@@ -490,7 +497,7 @@ identities and file identities BEFORE issuing any stop, then checks zero service
 revalidates owned bytes and removes only owned fixture definitions/drop-ins/masks before reload.
 Private synthetic evidence remains in the workspace. If any stage fails or ownership is uncertain,
 retain evidence and require scoped operator recovery; do not issue name-only stop/cleanup commands
-or delete files a service could still use. Partial preparation deliberately refuses automated cleanup. Do not clear production containment or use retirement. No fixture or
+or delete files a service could still use. Partial preparation deliberately refuses automated cleanup. The authenticated failure recovery below is separate from normal cleanup; never fabricate the complete marker. Do not clear production containment or use retirement. No fixture or
 procedure has been executed on the guest during this local implementation task.
 
 ## Real firewall correspondence gate — not executed
@@ -515,3 +522,769 @@ metadata in private trial evidence. Any denial, timeout, malformed acknowledgeme
 listing is a STOP with startup still held. Only the separately approved startup procedure may then
 release dependents; their persistent gates repeat the checks. Never remove terminal rollback
 inhibition to manufacture ready admission. No real firewall or admission operation was executed here.
+
+
+## Disposable systemd 255 integration — not executed
+
+Use a dedicated disposable Ubuntu 24.04 VM, never the existing WSL workstation. Require real systemd
+255 as PID1, unified host cgroup v2, initial PID/user/cgroup namespace identities, Python 3.12 and
+an installed docker.service unit for discovery's positive control. The Docker daemon need not be
+started by this test. No production credentials, protected payloads, real containment state or
+firewall controls belong in this VM. Keep its independent recovery and hard shutdown/deallocation
+boundaries. Provisioning or executing this VM is NOT authorized by this document.
+
+Install only the reviewed candidate helper and probe under the exclusive root:root 0700 workspace
+specified above, mode 0644. The updater now sleeps indefinitely until an authenticated stop; this
+avoids clean expiry during interactive pauses. Restart=on-failure is unchanged and is not used as
+a lifetime extension. The separately tested descendant fixture retains sleep 120; do not pause
+inside the kernel stage. Existing outer deadlines and callback capability restrictions are unchanged.
+
+After verifying versions, accounting, hierarchy and exact public file hashes, execute ALL fourteen
+outer stages individually from the authorized root shell. Record UTC, exit status, printed accounting,
+no-job representation, cgroup classifications and elapsed time. The deliberate pause is part of this
+integration test only and must fit the independently authorized VM window:
+
+```sh
+timeout 30s python3 -I /run/b03-shutdown-proof-v2/probe.py prepare
+timeout 30s python3 -I /run/b03-shutdown-proof-v2/probe.py reload
+timeout 40s python3 -I /run/b03-shutdown-proof-v2/probe.py dependency
+timeout 30s python3 -I /run/b03-shutdown-proof-v2/probe.py start
+```
+
+```sh
+timeout 130s /usr/bin/sleep 125
+timeout 30s python3 -I /run/b03-shutdown-proof-v2/probe.py active
+timeout 60s python3 -I /run/b03-shutdown-proof-v2/probe.py exec-condition
+timeout 30s python3 -I /run/b03-shutdown-proof-v2/probe.py inhibit
+```
+
+```sh
+timeout 30s python3 -I /run/b03-shutdown-proof-v2/probe.py stop
+timeout 30s python3 -I /run/b03-shutdown-proof-v2/probe.py stopped
+timeout 30s python3 -I /run/b03-shutdown-proof-v2/probe.py restored-status
+```
+
+```sh
+timeout 60s python3 -I /run/b03-shutdown-proof-v2/probe.py kernel
+timeout 60s python3 -I /run/b03-shutdown-proof-v2/probe.py lifetime
+timeout 40s python3 -I /run/b03-shutdown-proof-v2/probe.py absent
+timeout 30s python3 -I /run/b03-shutdown-proof-v2/probe.py cleanup
+```
+
+Require the actual unavailable-accounting branch, an existing empty slice, rejection of recursively
+populated descendants, complete stopped acceptance, loaded false-condition inhibition, the exact
+restricted reader CapEff/CapPrm/CapBnd, RuntimeDirectory cleanup after success/failure/timeout and
+transaction-bound masked absence. The absent stage alone creates the normal completion marker.
+Cleanup requires that marker and never acts as failure recovery. The four internal dispatch choices
+condition/bootstrap/prerequisite/post execute via the fixture units; operator calls must not emulate
+admission by fabricating their results. The synthetic authority cannot establish real firewall
+correspondence. No fourth Azure trial readiness is established by offline models.
+
+For controlled recovery verification, use a fresh Clean-Baseline transaction in AI-Integration-Lab
+with the fixed exclusive workspace and names; preserve failed transactions and their evidence.
+Restore the reviewed checkpoint between scenarios; do not reinstall a VM or repurpose a failed workspace. Execute prepare,
+reload, dependency and start, then intentionally stop the procedure (no fault injection into host
+mounts/cgroups). Run the reviewed recovery block below instead of cleanup; do not create complete.
+Repeat isolated transactions after inhibit and at a valid restored-status/absent checkpoint to test
+those ownership states. Integration must also verify a bounded interruption after a journaled
+removal checkpoint, resumption using journal-derived manager identity, evidence archive hash,
+final absence and preservation of foreign data. Do not induce ambiguous byte/ledger or manager
+changes on a shared host. Any failed prerequisite or unproven timing is a STOP, not Azure acceptance.
+
+Measure the actual recovery wall time, including timeout exit status, within the unchanged 60-second
+deadline. Capture manager Id/Names, FragmentPath, DropInPaths, Description, LoadState and Job before
+recovery and at the controlled interruption/resumption checkpoint. Require terminal state and
+authenticated remaining files at every checkpoint, then full fixture absence. PID1 may collect and
+reload inactive units; no cache or client reference is assumed to survive process exit. The model
+establishes neither actual guest timing nor the precise collection mechanism.
+Keep the recovery command under `timeout 60s`; use the authorized root shell's `TIMEFORMAT`/`time`
+and the separate recovery transcript to record elapsed time. Timeouts, unverified transitions, foreign
+identities or lost journal/custody are STOP conditions.
+
+## Normal local integration procedure — Trial 2 acceptance retained
+
+Use a fresh dedicated authorized VM transaction with the same prerequisites as above. Trial 1 remains
+isolated and unrecovered. Operator-supplied evidence establishes off-VM custody of its 17 verified
+exported files and full transcript; the Windows trial1.tar SHA-256 is
+0716ea21f2ee2b785cc51a47ac8a34ea3b91b4b90338bbed4106d59f59ee7100.
+This record does not authorize modifying that VM or accessing the Windows archive.
+
+Transfer only the reviewed public helper, probe and wrapper to a fresh root:root 0700
+/run/b03-shutdown-proof-v2 directory as network_containment.py, probe.py and trial.py, each root:root
+0644. Verify the three prospective SHA-256 identities listed below, versions, initial namespaces,
+unified cgroup v2 and the independent execution/custody window before starting. The wrapper checks
+its pinned probe/helper hashes again. No owner.json or previous terminal.log/stages.jsonl may exist.
+Do not start a script/terminal recorder around the wrapper; it owns its bounded transcript.
+
+After separate operator authorization, one command executes the established normal trial:
+
+```sh
+timeout --kill-after=2s 900s python3 -I /run/b03-shutdown-proof-v2/trial.py run
+printf 'wrapper_exit_status=%s utc=%s\n' "$?" "$(date -u +%FT%TZ)"
+```
+
+The fourteen outer timeouts remain 30,30,40,30,30,60,30,30,30,30,60,60,40,30 seconds, with a
+125-second sleep under its original 130-second ceiling between start and active. Every result is
+recorded in stages.jsonl and terminal.log with stage, start UTC, elapsed seconds and exit status.
+Only concise status rows and the final evidence location/hash need operator capture. Probe output
+and fixed-field nonpaged failure diagnostics go to the transcript. Output exhaustion is an explicit
+incomplete-capture STOP and terminates the client; it does not prove PID1 jobs cancelled. No later
+stage, including cleanup, follows a failure. The closed transcript and fixed evidence are exported
+under their own 30-second ceiling on either path. An export failure prevents wrapper acceptance.
+An outer interruption can prevent export: retain the VM and run only the separately authorized
+pinned export command, never resume stages or infer cleanup. No automatic recovery or cloud action
+exists. LOCAL_STAGES_COMPLETE establishes local stages/export only, never production acceptance.
+
+Authenticated recovery trials require separate authorization and fresh separately identifiable
+transactions. Keep their 60-second bound; do not invoke recovery on a failed transaction or automatically
+from this normal wrapper. Use the separate recovery-validation procedure below. Close any recorder
+before recovery and retain recovery output/exit status separately. The model establishes no actual
+guest timing or collection-mechanism guarantee.
+
+Prospective diagnostic identities (not approval):
+
+| File | SHA-256 |
+|---|---|
+| network_containment.py | f5c1aa389349ba29ce0b9a060e4123db5a52c9a1d4ce6cedef521399f23ccb04 |
+| probe.py | 930aa258dae46a736f0815b873d0ad5de31d2b92d7f442e7dc9d737dbca06cca |
+| trial.py | e1211bd82c64d3447ae99a2fe931df4baa6d496629a23a220b68fa475041226e |
+
+A production helper change requires new approved containment_sha256/program_sha256 bindings,
+manifest/package inventories and operator installation approval. Never patch established seals or
+historical approvals. The callback and persistent gates are unchanged. Docs/tests and these host
+helpers are excluded from the application Docker context; reconcile the approved candidate identity
+and unchanged build inputs prospectively, without rebuilding solely for these host corrections.
+
+## Authenticated fixture failure recovery — not executed
+
+This fixed-scope procedure is ONLY for a fully prepared same-boot transaction owned by the exact
+probe/helper identities below, after startup, inhibition publication or a valid restoration/removal
+checkpoint. The candidate probe identity below is not operator approval. Independent review,
+artifact reconciliation and explicit execution authority are still required. Execute the entire block
+with a 60-second outer timeout; never remove/disable that bound to force progress. It authenticates
+all eight targets before reload/stop, proves terminal state, zero PIDs/no jobs and empty/removed
+cgroups, stages and verifies bounded control evidence, then journals each intended and completed removal. It never
+creates complete, calls production containment retirement, recursively deletes a directory or stops
+an unauthenticated name. Private source/state evidence remains in the workspace.
+
+For a real VM root shell, execute this exact bounded block. Its Python body is executed directly
+by the offline filesystem/model tests; the shell wrapper itself is not executed locally.
+
+Do not edit hashes or ownership checks to recover a different transaction. Close the terminal recorder
+before this block; capture recovery output separately, for example in an exclusive persistent file,
+and record its exact exit status and elapsed time. The fixture terminal.log must remain quiescent.
+Recovery first preserves its full bytes (up to 1 MiB) on verified persistent local storage, verifies the
+copy and fsyncs a small same-transaction transcript-receipt.json. It checks every control file's type,
+custody and 64-KiB size bound before reload/stop, then revalidates after lifecycle actions. Only the
+expected post.jsonl append may change. The transcript is never a control tar member. Failure to
+establish transcript custody stops before lifecycle actions; existing receipts cannot be overwritten.
+The 1-MiB transcript bound is about eight times Trial 1's 120,335 bytes and limits memory/disk use
+without expanding any control-file or 4-MiB archive limit. Larger files are refused intact, never
+truncated; separately reviewed custody is required. Do not copy these sources into Trial 1's workspace.
+
+<!-- B03_SCOPED_RECOVERY_BEGIN -->
+```sh
+timeout 60s python3 -I - <<'PY'
+import hashlib
+import io
+import json
+import os
+import stat
+import tarfile
+from pathlib import Path
+
+
+def verified_source(workspace, name, expected):
+    root=workspace.lstat()
+    assert stat.S_ISDIR(root.st_mode) and root.st_uid==root.st_gid==0 and stat.S_IMODE(root.st_mode)==0o700
+    for parent in workspace.parents:
+        info=parent.lstat()
+        assert stat.S_ISDIR(info.st_mode) and info.st_uid==0 and not info.st_mode & 0o022
+    path=workspace/name
+    fd=os.open(path,os.O_RDONLY|os.O_NOFOLLOW|os.O_CLOEXEC)
+    try:
+        info=os.fstat(fd)
+        assert stat.S_ISREG(info.st_mode) and info.st_uid==info.st_gid==0 and info.st_nlink==1 and stat.S_IMODE(info.st_mode)==0o644 and info.st_size<=65536
+        raw=os.read(fd,65537)
+        assert len(raw)==info.st_size and hashlib.sha256(raw).hexdigest()==expected
+        assert (path.lstat().st_dev,path.lstat().st_ino)==(info.st_dev,info.st_ino)
+        return raw
+    finally:os.close(fd)
+
+
+def implicit_slice(p, d):
+    # Fixed fixture only: v255 slice_load uses an optional fragment and supplies
+    # this description. A named lookup can construct it even without dependents.
+    return (p.SLICE=='system-b03proofempty.slice' and
+            d['Id']==p.SLICE and d['Names'].split()==[p.SLICE] and
+            tuple(d[k] for k in ('LoadState','ActiveState','SubState','FragmentPath',
+                                'DropInPaths','Job','InvocationID','Transient','Description'))==
+            ('loaded','inactive','dead','','','','','no','Slice /system/b03proofempty') and
+            d['NeedDaemonReload'] in {'no','yes'})
+
+
+def recovery_terminal(p, c, unit):
+    d={}
+    try:
+        raw=p.systemctl_raw('show',unit,'--all','--property='+','.join(p.MANAGER_FIELDS))
+        d=c.pairs(line.split('=',1) for line in raw.splitlines())
+        assert set(d)==set(p.MANAGER_FIELDS), 'missing/unknown manager properties'
+        assert d['Id']==unit and d['Names'].split()==[unit] and d['Job']=='', 'foreign/aliased/queued identity'
+        assert (d['ActiveState'],d['SubState']) in {('inactive','dead'),('failed','failed')}, 'nonterminal state'
+        fields=('MainPID','ControlPID','InvocationID') if unit.endswith('.service') else ('InvocationID',)
+        raw=p.systemctl_raw('show',unit,'--all','--property='+','.join(fields))
+        v=c.pairs(line.split('=',1) for line in raw.splitlines());d.update(v)
+        assert set(v)==set(fields), 'missing/unknown execution properties'
+        if unit.endswith('.service'):assert v['MainPID']==v['ControlPID']=='0', 'nonzero PID'
+        assert not v['InvocationID'] or c.re.fullmatch(r'[0-9a-f]{32}',v['InvocationID']), 'invalid invocation'
+        with c.CgroupProof(unit,c.Operations(c.command)) as group:group.revalidate()
+        return d
+    except (AssertionError,ValueError) as exc:
+        raise AssertionError('recovery manager rejected '+unit+': '+str(exc)+'; properties='+json.dumps(d,sort_keys=True)) from exc
+
+
+def recovery_final_absence(p):
+    # Recovery-specific final predicate. No installed fixture, alias, drop-in,
+    # job or populated kernel cgroup may remain. An implicit inactive slice
+    # object is not an installed fixture; it may appear/disappear between reads.
+    c=p.helper()
+    roots=p.systemctl_raw('show','--property=UnitPath','--value').split()
+    assert 0<len(roots)<=32 and all(n.startswith('/') and '..' not in Path(n).parts for n in roots)
+    assert {str(p.SYSTEM),str(p.RUNTIME)}<=set(roots)
+    seen=0
+    for root in roots:
+        directory=Path(root)
+        if not directory.exists():continue
+        for unit in p.UNITS:
+            for leaf in (directory/unit,directory/(unit+'.d')):
+                assert not leaf.exists() and not leaf.is_symlink(), 'fixture lookup entry remains: '+str(leaf)
+        with os.scandir(directory) as scan:entries=list(p.islice(scan,4097-seen))
+        seen+=len(entries);assert seen<=4096, 'lookup inspection bound exceeded'
+        for entry in entries:
+            assert not (entry.is_symlink() and Path(os.readlink(entry.path)).name in p.UNITS), 'alias targets fixture'
+            if entry.name in {'service.d','slice.d'} and entry.is_dir():
+                assert not any(Path(entry.path).iterdir()), 'global drop-ins make identity ambiguous'
+    for command in ('list-unit-files','list-jobs','list-units'):
+        patterns=('docker.service',*p.UNITS) if command=='list-unit-files' else p.UNITS
+        output=p.systemctl_raw(command,'--all','--full','--plain','--no-legend','--no-pager',*patterns)
+        rows=[line.split() for line in output.splitlines()]
+        if command=='list-unit-files':
+            assert len(rows)==1 and len(rows[0])==3 and rows[0][0]=='docker.service', 'fixture unit-file conflict/discovery control'
+            assert rows[0][1] in {'enabled','enabled-runtime','linked','linked-runtime','alias','masked','masked-runtime','static','disabled','indirect','generated','transient'}
+            assert rows[0][2] in {'enabled','disabled','ignored','-'}
+        elif command=='list-jobs':assert not rows, 'fixture job remains: '+output
+        else:
+            # Enumeration need not retain the object that the next show creates.
+            assert not rows or rows==[[p.SLICE,'loaded','inactive','dead','Slice','/system/b03proofempty']], 'unexpected final manager inventory: '+output
+    for unit in p.UNITS:
+        d=recovery_terminal(p,c,unit)
+        valid=implicit_slice(p,d) if unit==p.SLICE else (
+            tuple(d[k] for k in ('LoadState','ActiveState','SubState','FragmentPath','DropInPaths','Description','Transient','InvocationID'))==
+            ('not-found','inactive','dead','','',unit,'no','') and d['NeedDaemonReload'] in {'no','yes'})
+        assert valid, 'recovery final manager rejected '+unit+'; properties='+json.dumps(d,sort_keys=True)
+
+
+class RecoveryCheckpoint(Exception):
+    """Deliberate journaled boundary for a separately authorized validation trial."""
+
+
+def recover(p, expected_probe, expected_helper, *, interrupt_after=None):
+    """Fixed fixture transaction only. Never creates a normal completion marker."""
+    assert interrupt_after in {None,1}
+    verified_source(p.WORK,'probe.py',expected_probe)
+    verified_source(p.WORK,'network_containment.py',expected_helper)
+    c = p.helper()
+    assert c.digest(c.trusted(p.WORK/'probe.py', 0o644)) == expected_probe
+    assert c.digest(c.trusted(p.WORK/'network_containment.py', 0o644)) == expected_helper
+    transaction = p.owner()  # Exact source hashes, private custody and same boot.
+    plan_path = p.WORK/'recovery-plan.json'
+    archive = p.WORK/'recovery-evidence.tar'
+    pending = p.WORK/'.recovery-plan-pending'
+    staging = p.WORK/'.recovery-evidence-staging.tar'
+    core = {str(p.SYSTEM/u) for u in p.UNITS} | {str(c.APP_GATE), str(c.DOCKER_GATE), str(c.POLICY_PROGRAM)}
+    optional = {str(c.UPDATER_GATE)} | {str(p.RUNTIME/(u+'.d')/c.INHIBIT_NAME) for u in (p.APP,p.UPDATER)}
+    mask_paths = {str(p.RUNTIME/u) for u in (p.APP,p.UPDATER)}
+
+    def fingerprint(path):
+        s=path.lstat()
+        assert s.st_uid == s.st_gid == 0
+        assert stat.S_ISLNK(s.st_mode) or not s.st_mode & 0o022
+        for parent in path.parents:
+            info=parent.lstat()
+            assert stat.S_ISDIR(info.st_mode) and info.st_uid==0 and not info.st_mode & 0o022
+        return [s.st_dev,s.st_ino]
+
+    def terminal(unit):
+        return recovery_terminal(p,c,unit)
+
+    def save(plan, *, first=False):
+        assert not pending.exists() and not pending.is_symlink()
+        with pending.open('x') as stream:
+            os.fchmod(stream.fileno(),0o600)
+            json.dump(plan,stream,sort_keys=True);stream.flush();os.fsync(stream.fileno())
+        if first:
+            os.link(pending,plan_path,follow_symlinks=False)  # No overwrite.
+            pending.unlink()
+        else:
+            os.replace(pending,plan_path)
+        fd=os.open(p.WORK,os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW)
+        try:os.fsync(fd)
+        finally:os.close(fd)
+
+    def present(path):
+        try:return path.lstat()
+        except FileNotFoundError:return None
+
+    def verify_node(node, *, missing=False):
+        path=Path(node['path']);s=present(path)
+        if s is None:
+            assert missing, 'unrecorded removal: STOP'
+            return
+        assert not missing, 'removed path recreated: STOP'
+        assert fingerprint(path) == node['identity']
+        if node['kind']=='file':
+            assert c.trusted(path,0o644).decode() == node['raw']
+        elif node['kind']=='mask':
+            assert stat.S_ISLNK(s.st_mode) and path.readlink() == Path('/dev/null')
+        else:
+            assert node['kind']=='directory' and stat.S_ISDIR(s.st_mode)
+
+    def inventory(ledger):
+        # Authenticate all masks and directory contents BEFORE lifecycle actions.
+        nodes=[]
+        masks=p.control_json('masks.json') if present(p.WORK/'masks.json') is not None else {}
+        assert set(masks) in (set(),{p.APP,p.UPDATER})
+        # Drop-ins/directories/masks FIRST, definition LAST for each unit.
+        # The journal authenticates remaining files; manager caches may be collected.
+        # Remove the owned descendant before its slice; lookup may still create
+        # an implicit slice, so ordering alone cannot establish manager absence.
+        order=[u for u in p.UNITS if u!=p.SLICE]+[p.SLICE]
+        for unit in order:
+            for base in (p.SYSTEM,p.RUNTIME):
+                directory=base/(unit+'.d')
+                names={n for n,e in ledger.items() if Path(n).parent==directory and e['present']}
+                info=present(directory)
+                if info is not None:
+                    assert stat.S_ISDIR(info.st_mode), 'foreign fixture directory: STOP'
+                    assert {str(f) for f in directory.iterdir()} == names, 'unexpected fixture-directory contents: STOP'
+                    for name in sorted(names):
+                        entry=ledger[name]
+                        nodes.append(dict(path=name,kind='file',identity=[entry['device'],entry['inode']],raw=entry['raw']))
+                    nodes.append(dict(path=str(directory),kind='directory',identity=fingerprint(directory)))
+                else:
+                    assert not names, 'owned fixture directory disappeared: STOP'
+            mask=p.RUNTIME/unit
+            if present(mask) is not None:
+                assert unit in masks and mask.is_symlink() and mask.readlink()==Path('/dev/null'), 'unrecorded/foreign runtime mask: STOP'
+                assert fingerprint(mask)==masks[unit], 'replaced runtime mask: STOP'
+                nodes.append(dict(path=str(mask),kind='mask',identity=masks[unit]))
+            else:
+                assert unit not in masks, 'recorded mask disappeared: STOP'
+            entry=ledger[str(p.SYSTEM/unit)]
+            if entry['present']:
+                nodes.append(dict(path=str(p.SYSTEM/unit),kind='file',identity=[entry['device'],entry['inode']],raw=entry['raw']))
+        return nodes
+
+    if not plan_path.exists():
+        assert not pending.exists() and not pending.is_symlink()
+        assert not archive.exists() and not archive.is_symlink(), 'archive without plan: STOP'
+        assert not staging.exists() and not staging.is_symlink(), 'interrupted archive staging: STOP'
+        ledger=p.verify_files()
+        assert core <= set(ledger) <= core | optional, 'partial/foreign preparation: STOP'
+        c.read_state()  # Includes the original, still-present fixture gate binding.
+        nodes=inventory(ledger)
+        p.preserve_transcript()  # Closed recorder; full persistent bytes + small bound receipt.
+
+        def evidence():
+            files=set()
+            for base in (p.WORK,c.DIRECTORY,c.BOOTSTRAP.parent):
+                entries=list(p.islice(base.iterdir(),49));assert len(entries)<=48
+                for item in entries:
+                    if item==p.WORK/'terminal.log':continue  # Separately verified custody, never a tar member.
+                    if item in {c.DIRECTORY,c.BOOTSTRAP.parent,p.WORK/'__pycache__'}:continue  # Generated import cache is not control evidence.
+                    files.add(item)
+            files |= {Path(n['path']) for n in nodes if n['kind']=='file'}
+            assert len(files)<=48
+            return {f:p.read_evidence(f) for f in sorted(files)}
+
+        before=evidence()  # Every control-file bound/custody check precedes reload/stop.
+        for unit in p.UNITS:p.authenticate(unit,reloading=True)
+        p.run('daemon-reload')
+        assert nodes==inventory(p.verify_files()), 'inventory changed before stop: STOP'
+        p.run('stop',*p.UNITS)  # Every target and path authenticated before first stop.
+        snapshots={u:terminal(u) for u in p.UNITS}
+        assert nodes==inventory(p.verify_files()), 'inventory changed during stop: STOP'
+        p.preserve_transcript()  # Refuse continued recording or lost persistent custody.
+        after=evidence()
+        assert set(before)<=set(after) and set(after)-set(before)<={p.WORK/'post.jsonl'}, 'evidence inventory changed: STOP'
+        for item,record in before.items():
+            if item==p.WORK/'post.jsonl':
+                assert after[item][0].startswith(record[0]) and after[item][1][:2]==record[1][:2], 'post evidence changed rather than appended: STOP'
+            else:assert after[item]==record, 'control evidence changed: STOP'
+        members={}
+        with staging.open('xb') as stream:
+            os.fchmod(stream.fileno(),0o600)
+            with tarfile.open(fileobj=stream,mode='w',dereference=False) as bundle:
+                for item,(raw,identity) in after.items():
+                    assert p.read_evidence(item)==(raw,identity), 'evidence changed before archive: STOP'
+                    name=next(prefix+'/'+str(item.relative_to(base)) for prefix,base in (('work',p.WORK),('system',p.SYSTEM),('runtime',p.RUNTIME)) if item.is_relative_to(base))
+                    header=tarfile.TarInfo(name);header.size=len(raw);header.mode=stat.S_IMODE(item.lstat().st_mode)
+                    members[name]=raw;bundle.addfile(header,io.BytesIO(raw))
+            stream.flush();os.fsync(stream.fileno())
+        archived,_=p.read_evidence(staging,4*1024*1024)
+        with tarfile.open(fileobj=io.BytesIO(archived),mode='r:') as bundle:
+            entries=bundle.getmembers()
+            assert len(entries)==len(members) and {n.name for n in entries}==set(members)
+            for entry in entries:
+                assert entry.isfile() and bundle.extractfile(entry).read()==members[entry.name]
+        # Complete verified archive only. A crash between this and save is an
+        # explicit orphan STOP, never automatic adoption or historical overwrite.
+        os.link(staging,archive,follow_symlinks=False);p.sync_directory(p.WORK)
+        staging.unlink();p.sync_directory(p.WORK)
+        plan=dict(version='b03-scoped-recovery/1',owner=transaction,ledger=ledger,snapshots=snapshots,
+                  archive_sha256=hashlib.sha256(archived).hexdigest(),nodes=nodes,removed=[],intent=None,complete=False)
+        save(plan,first=True)
+    assert not pending.exists() and not pending.is_symlink(), 'interrupted plan publication: STOP'
+    assert not staging.exists() and not staging.is_symlink(), 'interrupted archive publication: STOP'
+    plan=p.control_json('recovery-plan.json')
+    assert set(plan)=={'version','owner','ledger','snapshots','archive_sha256','nodes','removed','intent','complete'}
+    assert plan['version']=='b03-scoped-recovery/1' and plan['owner']==transaction
+    assert plan['ledger']==p.control_json('owned.json')
+    info=archive.lstat()
+    assert stat.S_ISREG(info.st_mode) and info.st_uid==info.st_gid==0 and info.st_nlink==1 and stat.S_IMODE(info.st_mode)==0o600 and info.st_size<=4*1024*1024
+    assert hashlib.sha256(archive.read_bytes()).hexdigest()==plan['archive_sha256']
+    nodes=plan['nodes'];paths=[n['path'] for n in nodes]
+    allowed={n for n in core | optional if Path(n).parent!=p.WORK} | mask_paths | {str(Path(n).parent) for n in core | optional if Path(n).parent.name.endswith('.d')}
+    assert len(paths)==len(set(paths))<=24 and set(paths)<=allowed
+    assert set(plan['snapshots'])==set(p.UNITS) and plan['removed']==paths[:len(plan['removed'])]
+    assert plan['intent'] in {None,paths[len(plan['removed'])] if len(plan['removed'])<len(paths) else None}
+
+    roots=p.systemctl_raw('show','--property=UnitPath','--value').split()
+    assert 0<len(roots)<=32 and all(n.startswith('/') and '..' not in Path(n).parts for n in roots)
+    assert {str(p.SYSTEM),str(p.RUNTIME)}<=set(roots), 'unverified manager lookup roots: STOP'
+    p.preserve_transcript()  # Recheck original closed transcript and durable receipt on resumption.
+
+    def missing(node):
+        return node['path'] in plan['removed'] or (node['path']==plan['intent'] and present(Path(node['path'])) is None)
+
+    def manager_identity(unit,d,absent):
+        saved=plan['snapshots'][unit]
+        definition=str(p.SYSTEM/unit);mask=str(p.RUNTIME/unit)
+        owned={name for name,entry in plan['ledger'].items() if entry['present'] and
+               any(Path(name).parent==base/(unit+'.d') for base in (p.SYSTEM,p.RUNTIME))}
+        saved_paths=saved['DropInPaths'].split();current_paths=d['DropInPaths'].split()
+        assert len(saved_paths)==len(set(saved_paths)) and set(saved_paths)==owned, 'unverified saved drop-ins: STOP'
+        remaining=owned-absent
+        assert len(current_paths)==len(set(current_paths)) and remaining<=set(current_paths)<=owned, 'manager identity changed: unexpected drop-ins'
+        assert saved['Id']==d['Id']==unit and saved['Names'].split()==d['Names'].split()==[unit]
+        assert saved['Transient']==d['Transient']=='no', 'manager identity changed: transient unit'
+        assert saved['NeedDaemonReload'] in {'no','yes'} and d['NeedDaemonReload'] in {'no','yes'}
+        description='PolyMind B03 diagnostic '+transaction['transaction']
+        original=plan['ledger'][definition]['present']
+        if original:
+            assert (saved['LoadState'],saved['FragmentPath'],saved['Description'])==('loaded',definition,description)
+        else:
+            assert unit in {p.APP,p.UPDATER} and saved['LoadState']=='masked' and saved['FragmentPath'] in {mask,'/dev/null'}
+            assert saved['Description'] in {'',unit}
+        assert 'InvocationID' in saved, 'legacy recovery snapshot lacks incarnation evidence: STOP'
+        assert not saved['InvocationID'] or c.re.fullmatch(r'[0-9a-f]{32}',saved['InvocationID'])
+        assert not d['InvocationID'] or d['InvocationID']==saved['InvocationID'], 'manager identity changed: new invocation'
+        # A cached owned object or a freshly read owned definition may survive.
+        cached=(d['LoadState'],d['FragmentPath'],d['Description'])==(saved['LoadState'],saved['FragmentPath'],saved['Description'])
+        if cached:return
+        if definition not in absent and original:
+            raise AssertionError('manager identity changed: remaining definition not loaded')
+        if mask in paths and mask not in absent:
+            assert d['LoadState']=='masked' and d['FragmentPath'] in {mask,'/dev/null'} and d['Description'] in {'',unit}, 'manager identity changed: mask'
+        else:
+            # Missing identities are supported only after this transaction's
+            # recorded definition/mask removals, never merely because PID1 forgot.
+            assert definition in absent or not original
+            if unit==p.SLICE:
+                assert original and definition in absent and not remaining and implicit_slice(p,d), 'manager identity changed: unverified implicit slice'
+            else:
+                assert not remaining and not current_paths and (d['LoadState'],d['FragmentPath'],d['Description'])==('not-found','',unit), 'manager identity changed: unverified absence'
+
+    def revalidate():
+        assert p.owner()==transaction
+        absent={node['path'] for node in nodes if missing(node)}
+        for name,entry in plan['ledger'].items():
+            if not entry['present']:
+                assert present(Path(name)) is None, 'originally absent fixture recreated: STOP'
+        for node in nodes:
+            verify_node(node,missing=node['path'] in absent)
+            if node['kind']=='directory' and node['path'] not in absent:
+                children={n['path'] for n in nodes if Path(n['path']).parent==Path(node['path']) and n['path'] not in absent}
+                assert {str(f) for f in Path(node['path']).iterdir()}==children, 'foreign directory entry: STOP'
+        remaining=set(paths)-absent
+        # Observe fixed fixture leaves across PID1's lookup roots, including
+        # alternate definitions hidden by an old cached object. No host cleanup.
+        for root in roots:
+            for unit in p.UNITS:
+                for leaf in (Path(root)/unit,Path(root)/(unit+'.d')):
+                    assert present(leaf) is None or str(leaf) in remaining, 'foreign fixture lookup entry: STOP'
+        for unit in p.UNITS:
+            d=terminal(unit)
+            try:manager_identity(unit,d,absent)
+            except (AssertionError,ValueError) as exc:
+                raise AssertionError('recovery manager rejected '+unit+': '+str(exc)+'; properties='+json.dumps(d,sort_keys=True)) from exc
+
+    if not plan['complete']:
+        revalidate()
+        for node in nodes[len(plan['removed']):]:
+            plan['intent']=node['path'];save(plan)
+            revalidate()
+            path=Path(node['path'])
+            if present(path) is not None:
+                path.rmdir() if node['kind']=='directory' else path.unlink()
+            plan['removed'].append(node['path']);plan['intent']=None;save(plan)
+            if interrupt_after==len(plan['removed']):
+                print('RECOVERY_JOURNALED_CHECKPOINT',len(plan['removed']),flush=True)
+                raise RecoveryCheckpoint('authorized validation interruption')
+        revalidate()
+        p.systemctl_raw('daemon-reload')  # All targets were just authenticated terminal.
+        recovery_final_absence(p)  # Files/jobs absent; exact inactive implicit slice permitted.
+        plan['complete']=True;save(plan)
+    else:
+        for node in nodes:verify_node(node,missing=True)
+        recovery_final_absence(p)  # Repeat only verifies; never stops by name.
+    print('SCOPED_RECOVERY_COMPLETE',plan['archive_sha256'],flush=True)
+    return plan
+
+
+if __name__ == '__main__':
+    workspace=Path('/run/b03-shutdown-proof-v2')
+    probe_sha='930aa258dae46a736f0815b873d0ad5de31d2b92d7f442e7dc9d737dbca06cca'
+    helper_sha='f5c1aa389349ba29ce0b9a060e4123db5a52c9a1d4ce6cedef521399f23ccb04'
+    source=verified_source(workspace,'probe.py',probe_sha)
+    verified_source(workspace,'network_containment.py',helper_sha)
+    import types
+    probe=types.ModuleType('approved_guest_probe');probe.__file__=str(workspace/'probe.py')
+    exec(compile(source,probe.__file__,'exec'),probe.__dict__)
+    recover(probe,probe_sha,helper_sha)
+PY
+```
+<!-- B03_SCOPED_RECOVERY_END -->
+
+Recovery limits are deliberate. STOP on incomplete preparation, modified/replaced files, unknown
+or queued manager identities, mismatched source/boot, a foreign drop-in/mask or a malformed/truncated
+journal. An unjournaled deletion between the probe's unlink and owned-ledger update is ambiguous
+and is NOT inferred safe from ENOENT. An archive without its plan, leftover archive staging file or pending plan file
+also requires retained evidence and separately reviewed recovery; no automatic overwrite occurs.
+
+An interrupted journaled removal may resume only after the same boot/source/transaction, archive,
+transcript receipt, exact remaining filesystem nodes and terminal/kernel proofs are reverified.
+DropInPaths must retain every remaining owned drop-in; only journaled removed paths may disappear
+or remain cached. Loaded definitions still require the transaction description and exact fragment.
+A refreshed mask must match its recorded identity; not-found is supported only after the corresponding
+definition and mask removals are recorded or were authenticated absent originally. New invocation
+IDs, foreign definitions/drop-ins/aliases, activity, jobs and populated cgroups are refused. Fixed
+fixture leaves are checked across PID1's lookup roots, including entries hidden by a stale cache.
+A recreated removed node or a missing remaining node is never inferred safe from a manager response.
+No name-only stop occurs on resumption. Fully journaled removal can be re-proven after final reload
+interruption without retaining the old cached objects. Incomplete legacy snapshots without
+InvocationID evidence for all eight units are refused, never automatically upgraded or used to resume
+the failed trial.
+Once the completed recovery receipt exists, repeating recovery only verifies absence. A foreign
+file introduced into a fixture directory is never deleted; rmdir refuses nonempty directories.
+Successful recovery requires full eight-name filesystem/unit-file/job absence and independent
+terminal/kernel proofs. Seven service identities must be not-found after final reload. The sole
+allowed loaded object is the exact inactive, fragmentless implicit slice described below; neither
+an installed slice fixture nor a populated cgroup is accepted. If final verification fails, keep the
+archive, plan and remaining evidence and close the VM under separately authorized recovery authority. Do not broaden this procedure or claim the normal probe completed.
+
+## Focused recovery validation on AI-Integration-Lab — prepared, not executed
+
+The operator reports that Trial 2 passed all fourteen stages, the 125-second pause, normal cleanup
+and automatic export (LOCAL_STAGES_COMPLETE, exit 0, approximately 141 seconds). Its off-VM archive
+SHA-256 is 2de90c0f448d1149e0e5db411a44409c4aa036b726a9ec9c4f536129fb0040a2.
+That normal real-systemd acceptance is retained. The subsequent recovery trial failed after its
+first journaled persistent drop-in removal; its off-VM archive SHA-256 is
+3968e506d9d9ef8f0dac7020a999724064c52fb7cdf316b5ef1d53ebb63ca4f8.
+Both custody statements are operator-supplied; this task did not access either archive or VM.
+Neither observation establishes production firewall acceptance or Azure authorization.
+
+The defect was an immutable pre-removal manager comparison. Expected configuration-derived fields
+can change after owned removals. Upstream v255.4 exposes cached DropInPaths, permits collection of
+unreferenced inactive units, and may load a unit when it is queried again. Collection/reloading is
+strongly supported by the empty loaded-unit inventory, but not conclusively established without
+an object-lifetime trace. The correction validates journal-derived states, not a particular cause.
+RefUnit was considered: the v255 manager path requires a loaded unit, and references are tracked
+by client connection and dropped when the client disappears. A short-lived busctl call cannot hold
+resumption authority. Adding a persistent D-Bus client would still require journal-aware resumption
+and is unnecessary here. References: [unit collection](https://www.freedesktop.org/software/systemd/man/255/systemd.unit.html#Unit%20Garbage%20Collection),
+[v255.4 reference tracking and DropInPaths](https://raw.githubusercontent.com/systemd/systemd-stable/v255.4/src/core/dbus-unit.c),
+[manager RefUnit validation](https://raw.githubusercontent.com/systemd/systemd-stable/v255.4/src/core/dbus-manager.c).
+
+The subsequent R1 startup recovery passed five journaled removals before rejecting the removed
+slice as "unverified absence". Its off-VM archive SHA-256 is
+a8a1824834a1503befcff0e5d95e4db751364d2b35df65fee81d057f62b41795
+(operator-supplied custody; not accessed). The seven fixed service units require fragments;
+the one slice does not. Upstream [v255.4 slice_load](https://raw.githubusercontent.com/systemd/systemd-stable/v255.4/src/core/slice.c)
+uses an optional fragment and generates Description=Slice /system/b03proofempty;
+[unit_load_fragment_and_dropin](https://raw.githubusercontent.com/systemd/systemd-stable/v255.4/src/core/unit.c)
+sets an optional fragmentless unit loaded, whereas
+[service_load](https://raw.githubusercontent.com/systemd/systemd-stable/v255.4/src/core/service.c)
+requires a fragment. This explains the supplied loaded/inactive/dead, empty FragmentPath,
+DropInPaths, Job and InvocationID response. The precise cache collection timing remains unproven.
+
+Recovery now accepts that exact implicit slice identity only after its owned definition has a
+journaled removal (or durable removal intent with verified absence), all remaining filesystem
+identities are checked, and terminal and independent kernel proofs pass. The descendant definition
+is removed before the slice to reduce dependency retention; a later named query can still construct
+the implicit object without any descendant. Drop-ins, fragments, aliases, invocations, activity and
+jobs are never excused by the slice rule. Final verification checks all lookup roots, aliases,
+global drop-ins, unit-file discovery and jobs, then re-proves all eight manager/kernel states.
+Its enumeration may contain only that exact inactive implicit slice, or no rows if collected.
+The parent validation driver reuses this predicate; normal prepare/cleanup remain unchanged.
+Manager rejection diagnostics include the failing unit and exact returned property values.
+All eight types were reviewed: seven services keep PID/incarnation and mandatory-fragment checks;
+the sole slice is queried for InvocationID without assuming service-only PID properties.
+Archive, transcript, source custody, journal durability, foreign-data refusal and the 60-second
+worker deadline are unchanged. Retain the failed R1 transaction; use fresh checkpoint transactions
+for the four validations below, never resume it using the newly reviewed procedure.
+
+Use the separate tests/phase19_shutdown_recovery_trial.py driver. It reuses the unchanged accepted
+trial.py capture and source verification. It authenticates the recovery Python body by SHA-256
+before execution. Keep the driver and this operations document OUTSIDE the fixture workspace: the
+document exceeds the 64-KiB control-file bound and the live recovery log must not enter that archive.
+No new dependency, VM provisioning, checkpoint manipulation or SSH credential handling is added.
+
+After separate operator authorization, perform this same short sequence for each row below:
+
+1. In Hyper-V restore AI-Integration-Lab's existing Clean-Baseline checkpoint and start the same VM.
+   Verify the existing authenticated SSH host identity/connectivity. Do not disable SSH host-key
+   checking. Do not restore or dispose of an evidence disk until off-VM custody has been verified.
+2. SCP the five reviewed public files as network_containment.py, probe.py, trial.py,
+   recovery-trial.py and operations.md into the SSH user's private b03-recovery-kit directory.
+   Verify the accepted helper/probe/normal-wrapper hashes above and the new driver hash below.
+3. In the authenticated SSH shell install the fixed files with their reviewed root custody:
+
+```sh
+sudo -n install -d -o root -g root -m 0700 /run/b03-shutdown-proof-v2 /run/b03-recovery-validation
+for artifact in network_containment.py probe.py trial.py; do
+  sudo -n install -o root -g root -m 0644 "$HOME/b03-recovery-kit/$artifact" "/run/b03-shutdown-proof-v2/$artifact"
+done
+for artifact in recovery-trial.py operations.md; do
+  sudo -n install -o root -g root -m 0644 "$HOME/b03-recovery-kit/$artifact" "/run/b03-recovery-validation/$artifact"
+done
+```
+
+4. Execute ONE scenario command, retaining SSH stdout/exit status as a text file on the operator host:
+
+```sh
+sudo -n timeout --kill-after=2s 600s python3 -I /run/b03-recovery-validation/recovery-trial.py startup
+```
+
+| Argument | Automatic preparation endpoint | Recovery invocations and expected exits |
+|---|---|---|
+| startup | prepare, reload, dependency, start | one: 0 |
+| inhibited | established stage order through inhibit | one: 0 |
+| restored | established stage order through restored-status | one: 0 |
+| interrupted | established stage order through inhibit | deliberate journal checkpoint: 75; fresh-process resume: 0 |
+
+Repeat steps 1-4 for each argument; never run two rows in the same transaction. The 125-second
+normal survival test is already accepted and is not repeated by these focused recovery scenarios.
+Every prerequisite keeps its existing individual timeout. Each recovery worker has its own unchanged
+60-second deadline. Exit 75 is reserved for the explicitly selected interruption scenario, after the
+first completed removal record has been fsynced. Unexpected exits/timeouts stop without retry,
+additional stop, normal cleanup or automatic recovery. The normal integration wrapper is unchanged.
+
+The driver records stage/recovery UTC, elapsed time and exact exits; closes terminal.log before
+recovery; captures recovery output separately on persistent storage; applies the same recovery-specific
+final absence predicate as the worker;
+exports evidence; and prints RECOVERY_SCENARIO_COMPLETE only for valid complete recovery/custody.
+It bundles result.json, both bounded transcripts, the reviewed recovery source and the unchanged
+export/journal/archive evidence into a fresh root-private tar (48 files, 16 MiB maximum). Normal
+control-file and recovery archive limits are unchanged. A STOP bundle is evidence, not acceptance.
+An outer interruption/export failure requires retaining the VM and separately preserving evidence.
+The driver neither resets checkpoints nor connects to SSH/SCP, so it cannot overwrite prior trials.
+
+5. SCP the printed tar path through the existing approved root transfer channel, or first copy it
+   with sudo into the authenticated user's private staging directory (mode 0600, that user's UID/GID).
+   Compare the destination SHA-256 with archive_sha256 from the final JSON. Do this before the next
+   checkpoint restore. Keep one archive and the console log per scenario; result.json supplies the
+   stage timing/exit report, eliminating per-stage screenshots. No installation of a new VM is needed.
+
+Prospective driver SHA-256: 7cf446fdbca01f5949eb152a5092c505fba97fc8e4713514d436aae704f906a7.
+Pinned recovery Python-body SHA-256: 4ae9d4f10b43d67e5a24f34b2444cfd07eaa456c138912526d05a83f26ddf92d.
+These identities require procedure review/authorization; the accepted production helper, probe,
+normal-wrapper and their normal integration acceptance are unchanged. Real recovery validation
+for these four scenarios remains pending. Operational Gate A remains blocked.
+
+## Persistent fixture evidence before shutdown — not executed
+
+Use this export after normal cleanup, completed recovery, or refused/incomplete recovery, BEFORE
+shutdown/deallocation. It copies only fixed synthetic fixture evidence, never production paths or
+credentials. It loads only the pinned public probe evidence functions; it never dispatches fixture
+stages, stops services or alters the recovery journal. Quiesce fixture commands first. A refusal is evidence to retain, not permission to broaden cleanup.
+
+Before the fixture session, exclusively create its private transcript, then run only authorized
+fixture commands in the recorded shell. Never enter credentials in that shell. Exit it before export;
+retain UTC, exit statuses, the recovery `time` measurement and any STOP message in its output.
+The separate transcript bound is 1 MiB; control files remain limited to 64 KiB. Never truncate a
+transcript to conceal failure. Recovery cannot run inside a recorder still writing terminal.log.
+
+```sh
+umask 077
+(set -C; : > /run/b03-shutdown-proof-v2/terminal.log) &&
+script --quiet --flush --return --append --log-out /run/b03-shutdown-proof-v2/terminal.log --command '/bin/bash --noprofile --norc'
+```
+
+For manual stages, record each exit status and UTC before issuing another command. The transcript
+contains output only; command exit status must be printed explicitly. Exit the recorded shell before
+recovery. In the outer authorized Bash shell set TIMEFORMAT='recovery_elapsed_seconds=%R' and
+prefix the unchanged timeout-60-second recovery block with time. Retain recovery output separately
+in a new exclusive persistent file and capture its exact exit status immediately; never append it
+to terminal.log. This logging does not extend any stage or recovery deadline.
+
+```sh
+printf 'exit_status=%s utc=%s\n' "$?" "$(date -u +%FT%TZ)"
+```
+
+The export below requires a trusted local ext4/xfs/btrfs disk at the fixed persistent destination.
+Each invocation creates a new 0700 directory and 0600 copies/manifest (including transcript size/hash),
+flushes them, verifies copied hashes and prints the manifest identity. Missing, unreadable or malformed artifacts are reported;
+an invalid journal/archive binding remains invalid while its readable raw bytes are preserved.
+The export manifest is evidence, never a recovery receipt, completion marker or approval.
+
+<!-- B03_PERSISTENT_EVIDENCE_BEGIN -->
+```sh
+timeout 30s python3 -I - <<'PY'
+import hashlib
+import os
+import stat
+import types
+from pathlib import Path
+def load_evidence(workspace):
+    info=workspace.lstat()
+    assert stat.S_ISDIR(info.st_mode) and info.st_uid==info.st_gid==0 and stat.S_IMODE(info.st_mode)==0o700
+    for parent in (workspace,*workspace.parents):
+        info=parent.lstat()
+        assert stat.S_ISDIR(info.st_mode) and info.st_uid==info.st_gid==0 and not info.st_mode & 0o022
+    fd=os.open(workspace/'probe.py',os.O_RDONLY|os.O_NOFOLLOW|os.O_CLOEXEC)
+    try:
+        info=os.fstat(fd)
+        assert stat.S_ISREG(info.st_mode) and info.st_uid==info.st_gid==0 and info.st_nlink==1 and stat.S_IMODE(info.st_mode)==0o644 and info.st_size<=65536
+        raw=os.read(fd,65537)
+        assert len(raw)==info.st_size and hashlib.sha256(raw).hexdigest()=='930aa258dae46a736f0815b873d0ad5de31d2b92d7f442e7dc9d737dbca06cca'
+    finally:os.close(fd)
+    probe=types.ModuleType('reviewed_evidence');probe.__file__=str(workspace/'probe.py')
+    exec(compile(raw,probe.__file__,'exec'),probe.__dict__)
+    return probe
+
+if __name__=='__main__':
+    workspace=Path('/run/b03-shutdown-proof-v2')
+    load_evidence(workspace).preserve(workspace,Path('/var/lib/b03-shutdown-proof-evidence'))
+PY
+```
+<!-- B03_PERSISTENT_EVIDENCE_END -->
+
+Check the manifest and transcript for missing/unreadable evidence and invalid bindings; export
+success does not resolve them. Keep partial export directories after a timeout/error and create a
+fresh export on retry, never overwrite or delete historical evidence. `/var/lib` survives shutdown
+and deallocation only while its disk is retained. Before VM/disk disposal, separately authorized
+operator custody must preserve this directory off the disposable VM and verify every manifest file
+hash plus the printed manifest hash. If durable/off-VM custody cannot be verified, STOP disposal and
+retain the disk under the separately authorized lifecycle procedure. This document performs no
+transfer, provisioning, shutdown or deallocation.

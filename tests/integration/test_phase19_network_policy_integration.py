@@ -784,10 +784,10 @@ class WirePolicy(unittest.TestCase):
                         properties=dict(Id=unit,LoadState='loaded' if exists else 'masked',
                             ActiveState='inactive',SubState='dead',Job='',MainPID='0',ControlPID='0',
                             TasksCurrent='[not set]',ControlGroup='',Slice='system.slice' if exists else '',
-                            InvocationID='',FragmentPath='/etc/systemd/system/'+unit if exists else '/dev/null',
+                            InvocationID='',FragmentPath='/etc/systemd/system/'+unit if exists else '/run/systemd/system/'+unit,
                             DropInPaths=(str(Path('/run/systemd/system')/(unit+'.d')/outer.c.INHIBIT_NAME)
-                              +(' '+str(outer.c.APP_GATE) if unit==r.APP else ' '+str(outer.c.UPDATER_GATE))) if exists else '',
-                            Restart='no',NeedDaemonReload='no',SuccessExitStatus='')
+                              +(' '+str(outer.c.APP_GATE) if unit==r.APP else ' '+str(outer.c.UPDATER_GATE))),
+                            Restart='no',NeedDaemonReload='no' if exists else 'yes',SuccessExitStatus='')
                         return '\n'.join(k+'='+v for k,v in properties.items())+'\n'
                     return ''
                 if args[1]=='info':return 'fixture'

@@ -364,7 +364,7 @@ def test_conflicting_loaded_override_or_modified_dropin(shutdown):
 def test_bound_masked_restoration_and_repeat_without_prior_refusal(shutdown):
     (c.SYSTEM/c.APP).unlink()
     (c.RUNTIME/c.APP).symlink_to('/dev/null')
-    shutdown.data.update(LoadState='masked', FragmentPath='/dev/null',DropInPaths='',Slice='')
+    shutdown.data.update(LoadState='masked', FragmentPath=str(c.RUNTIME/c.APP),NeedDaemonReload='yes',Slice='')
     context={'definition':None,'prior':True} # custody/id/boot are covered by proof_context tests.
     assert c.quiet(c.APP,shutdown.run,context=context)=='VERIFIED_EMPTY_CGROUP'
     shutdown.remove_group()
@@ -379,7 +379,7 @@ def test_unverified_masked_absence_rejected(shutdown,fault):
     (c.RUNTIME/c.APP).symlink_to('/tmp/foreign' if fault=='foreign-mask' else '/dev/null')
     if fault=='definition-present':(c.SYSTEM/c.APP).write_text('foreign')
     if fault=='symlink-definition':(c.SYSTEM/c.APP).symlink_to('/dev/null')
-    shutdown.data.update(LoadState='masked',FragmentPath='/dev/null',DropInPaths='',Slice='')
+    shutdown.data.update(LoadState='masked',FragmentPath=str(c.RUNTIME/c.APP),NeedDaemonReload='yes',Slice='')
     with pytest.raises(c.ContainmentError):c.quiet(c.APP,shutdown.run,context={'definition':None,'prior':True})
 
 
