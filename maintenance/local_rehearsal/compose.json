@@ -1,0 +1,407 @@
+{
+  "services": {
+    "api": {
+      "image": "polymind@sha256:28573c9b7b8e05bab9431811a93b0d070cacc8432f929a0f3952446b1812e0a8",
+      "user": "10001:10001",
+      "read_only": true,
+      "cap_drop": [
+        "ALL"
+      ],
+      "security_opt": [
+        "no-new-privileges:true"
+      ],
+      "sysctls": {
+        "net.ipv4.ip_forward": "0"
+      },
+      "tmpfs": [
+        "/tmp:size=128m,uid=10001,gid=10001,mode=0700"
+      ],
+      "environment": {
+        "PYTHONPATH": "/app",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "HF_HUB_OFFLINE": "1",
+        "TRANSFORMERS_OFFLINE": "1",
+        "OMP_NUM_THREADS": "1",
+        "TOKENIZERS_PARALLELISM": "false"
+      },
+      "restart": "on-failure:3",
+      "stop_grace_period": "90s",
+      "logging": {
+        "driver": "json-file",
+        "options": {
+          "max-size": "5m",
+          "max-file": "3"
+        }
+      },
+      "working_dir": "/state",
+      "command": [
+        "python",
+        "-m",
+        "deployment.phase19",
+        "serve",
+        "/state"
+      ],
+      "volumes": [
+        {
+          "type": "bind",
+          "source": "${LOCAL_REHEARSAL_ROOT:?Set isolated rehearsal root}/operator",
+          "target": "/state",
+          "bind": {
+            "create_host_path": false
+          }
+        },
+        {
+          "type": "bind",
+          "source": "${LOCAL_REHEARSAL_ROOT:?Set isolated rehearsal root}/secrets/provider",
+          "target": "/run/secrets/provider",
+          "read_only": true,
+          "bind": {
+            "create_host_path": false
+          }
+        },
+        {
+          "type": "bind",
+          "source": "${LOCAL_REHEARSAL_ROOT:?Set isolated rehearsal root}/secrets/execution-authority",
+          "target": "/run/secrets/execution-authority",
+          "read_only": true,
+          "bind": {
+            "create_host_path": false
+          }
+        },
+        {
+          "type": "bind",
+          "source": "${LOCAL_REHEARSAL_KIT:?Set reviewed public kit}",
+          "target": "/kit",
+          "read_only": true,
+          "bind": {
+            "create_host_path": false
+          }
+        }
+      ],
+      "networks": {
+        "backend": {}
+      },
+      "mem_limit": "3g",
+      "cpus": 1.5,
+      "healthcheck": {
+        "test": [
+          "CMD",
+          "python",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8001/ready', timeout=4)"
+        ],
+        "interval": "10s",
+        "timeout": "5s",
+        "start_period": "90s",
+        "retries": 6
+      },
+      "depends_on": {
+        "redis": {
+          "condition": "service_healthy"
+        },
+        "chroma": {
+          "condition": "service_healthy"
+        }
+      },
+      "pull_policy": "never"
+    },
+    "ui": {
+      "image": "polymind@sha256:28573c9b7b8e05bab9431811a93b0d070cacc8432f929a0f3952446b1812e0a8",
+      "user": "10001:10001",
+      "read_only": true,
+      "cap_drop": [
+        "ALL"
+      ],
+      "security_opt": [
+        "no-new-privileges:true"
+      ],
+      "sysctls": {
+        "net.ipv4.ip_forward": "0"
+      },
+      "tmpfs": [
+        "/tmp:size=128m,uid=10001,gid=10001,mode=0700"
+      ],
+      "environment": {
+        "PYTHONPATH": "/app",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "HF_HUB_OFFLINE": "1",
+        "TRANSFORMERS_OFFLINE": "1",
+        "OMP_NUM_THREADS": "1",
+        "TOKENIZERS_PARALLELISM": "false"
+      },
+      "restart": "on-failure:3",
+      "stop_grace_period": "90s",
+      "logging": {
+        "driver": "json-file",
+        "options": {
+          "max-size": "5m",
+          "max-file": "3"
+        }
+      },
+      "working_dir": "/tmp",
+      "command": [
+        "python",
+        "-m",
+        "streamlit",
+        "run",
+        "/app/deployment/phase19/ui.py",
+        "--server.address=0.0.0.0",
+        "--server.port=8501",
+        "--server.headless=true",
+        "--browser.gatherUsageStats=false",
+        "--server.fileWatcherType=none"
+      ],
+      "volumes": [
+        {
+          "type": "bind",
+          "source": "${LOCAL_REHEARSAL_ROOT:?Set isolated rehearsal root}/secrets/streamlit.toml",
+          "target": "/tmp/.streamlit/secrets.toml",
+          "read_only": true,
+          "bind": {
+            "create_host_path": false
+          }
+        },
+        {
+          "type": "bind",
+          "source": "${LOCAL_REHEARSAL_KIT:?Set reviewed public kit}",
+          "target": "/kit",
+          "read_only": true,
+          "bind": {
+            "create_host_path": false
+          }
+        }
+      ],
+      "networks": {
+        "backend": {},
+        "frontend": {}
+      },
+      "mem_limit": "768m",
+      "cpus": 0.5,
+      "healthcheck": {
+        "test": [
+          "CMD",
+          "python",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8501/_stcore/health', timeout=3)"
+        ],
+        "interval": "10s",
+        "timeout": "4s",
+        "retries": 6
+      },
+      "depends_on": {
+        "api": {
+          "condition": "service_healthy"
+        }
+      },
+      "pull_policy": "never"
+    },
+    "gateway": {
+      "image": "polymind@sha256:28573c9b7b8e05bab9431811a93b0d070cacc8432f929a0f3952446b1812e0a8",
+      "user": "10001:10001",
+      "read_only": true,
+      "cap_drop": [
+        "ALL"
+      ],
+      "security_opt": [
+        "no-new-privileges:true"
+      ],
+      "sysctls": {
+        "net.ipv4.ip_forward": "0"
+      },
+      "tmpfs": [
+        "/tmp:size=128m,uid=10001,gid=10001,mode=0700"
+      ],
+      "environment": {
+        "PYTHONPATH": "/app",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "HF_HUB_OFFLINE": "1",
+        "TRANSFORMERS_OFFLINE": "1",
+        "OMP_NUM_THREADS": "1",
+        "TOKENIZERS_PARALLELISM": "false",
+        "PHASE19_ORIGIN": "https://polymind.test:9443"
+      },
+      "restart": "on-failure:3",
+      "stop_grace_period": "90s",
+      "logging": {
+        "driver": "json-file",
+        "options": {
+          "max-size": "5m",
+          "max-file": "3"
+        }
+      },
+      "command": [
+        "python",
+        "-m",
+        "deployment.phase19.gateway"
+      ],
+      "volumes": [
+        {
+          "type": "bind",
+          "source": "${LOCAL_REHEARSAL_ROOT:?Set isolated rehearsal root}/secrets/tls.crt",
+          "target": "/run/secrets/tls.crt",
+          "read_only": true,
+          "bind": {
+            "create_host_path": false
+          }
+        },
+        {
+          "type": "bind",
+          "source": "${LOCAL_REHEARSAL_ROOT:?Set isolated rehearsal root}/secrets/tls.key",
+          "target": "/run/secrets/tls.key",
+          "read_only": true,
+          "bind": {
+            "create_host_path": false
+          }
+        }
+      ],
+      "networks": [
+        "frontend"
+      ],
+      "mem_limit": "128m",
+      "cpus": 0.25,
+      "healthcheck": {
+        "test": [
+          "CMD",
+          "python",
+          "-c",
+          "import socket; socket.create_connection(('127.0.0.1',9443),3).close()"
+        ],
+        "interval": "10s",
+        "timeout": "4s",
+        "retries": 6
+      },
+      "depends_on": {
+        "ui": {
+          "condition": "service_healthy"
+        }
+      },
+      "pull_policy": "never"
+    },
+    "redis": {
+      "image": "redis@sha256:ff02b58f971e7d7d156a1267e283fcbbeee91773b6aa36c49dac28ecfe28eadf",
+      "user": "999:999",
+      "read_only": true,
+      "cap_drop": [
+        "ALL"
+      ],
+      "security_opt": [
+        "no-new-privileges:true"
+      ],
+      "command": [
+        "redis-server",
+        "--appendonly",
+        "yes",
+        "--appendfsync",
+        "everysec",
+        "--maxmemory",
+        "192mb",
+        "--maxmemory-policy",
+        "noeviction",
+        "--save",
+        "",
+        "--protected-mode",
+        "no"
+      ],
+      "volumes": [
+        {
+          "type": "bind",
+          "source": "${LOCAL_REHEARSAL_ROOT:?Set isolated rehearsal root}/redis",
+          "target": "/data",
+          "bind": {
+            "create_host_path": false
+          }
+        }
+      ],
+      "networks": [
+        "backend"
+      ],
+      "mem_limit": "256m",
+      "cpus": 0.5,
+      "restart": "on-failure:3",
+      "stop_grace_period": "90s",
+      "logging": {
+        "driver": "json-file",
+        "options": {
+          "max-size": "5m",
+          "max-file": "3"
+        }
+      },
+      "healthcheck": {
+        "test": [
+          "CMD",
+          "redis-cli",
+          "ping"
+        ],
+        "interval": "5s",
+        "timeout": "3s",
+        "retries": 10
+      },
+      "pull_policy": "never"
+    },
+    "chroma": {
+      "image": "chromadb/chroma@sha256:1e0b73a187a28757c572acba508c46f48c9e8b0acaf5c20e6d95cdedce1acdf6",
+      "user": "10001:10001",
+      "read_only": true,
+      "cap_drop": [
+        "ALL"
+      ],
+      "security_opt": [
+        "no-new-privileges:true"
+      ],
+      "tmpfs": [
+        "/tmp:size=64m,uid=10001,gid=10001,mode=0700"
+      ],
+      "environment": {
+        "IS_PERSISTENT": "TRUE",
+        "PERSIST_DIRECTORY": "/data",
+        "ANONYMIZED_TELEMETRY": "FALSE"
+      },
+      "volumes": [
+        {
+          "type": "bind",
+          "source": "${LOCAL_REHEARSAL_ROOT:?Set isolated rehearsal root}/chroma",
+          "target": "/data",
+          "bind": {
+            "create_host_path": false
+          }
+        }
+      ],
+      "networks": [
+        "backend"
+      ],
+      "mem_limit": "1536m",
+      "cpus": 1.0,
+      "restart": "on-failure:3",
+      "stop_grace_period": "90s",
+      "logging": {
+        "driver": "json-file",
+        "options": {
+          "max-size": "5m",
+          "max-file": "3"
+        }
+      },
+      "healthcheck": {
+        "test": [
+          "CMD",
+          "bash",
+          "-c",
+          "exec 3<>/dev/tcp/127.0.0.1/8000; printf 'GET /api/v2/heartbeat HTTP/1.0\r\nHost: localhost\r\n\r\n' >&3; head -1 <&3 | grep -q '200'"
+        ],
+        "interval": "5s",
+        "timeout": "3s",
+        "retries": 12
+      },
+      "pull_policy": "never"
+    }
+  },
+  "networks": {
+    "backend": {
+      "internal": true,
+      "enable_ipv6": false
+    },
+    "frontend": {
+      "internal": true,
+      "enable_ipv6": false
+    }
+  }
+}
