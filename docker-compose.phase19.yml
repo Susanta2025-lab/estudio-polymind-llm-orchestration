@@ -88,7 +88,6 @@ services:
     environment:
       <<: *environment
       PHASE19_ORIGIN: ${PHASE19_ORIGIN:?Set the private HTTPS origin}
-    ports: ["127.0.0.1:9443:9443"]
     volumes:
       - type: bind
         source: ${PHASE19_TLS_CERT:?Supply an operator-trusted certificate}

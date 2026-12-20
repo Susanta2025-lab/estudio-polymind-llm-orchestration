@@ -38,7 +38,7 @@ def test_rehearsal_retains_production_contracts_and_hardening():
     assert local['services']['ui']['networks'] == {'backend': {}, 'frontend': {}}
     assert local['services']['gateway']['networks'] == ['frontend']
     assert all('ports' not in s for s in local['services'].values())
-    assert production['services']['gateway']['ports'] == ['127.0.0.1:9443:9443']
+    assert 'ports' not in production['services']['gateway']
 
 
 def test_seed_uses_real_production_configuration_without_trust_substitution(tmp_path, monkeypatch):

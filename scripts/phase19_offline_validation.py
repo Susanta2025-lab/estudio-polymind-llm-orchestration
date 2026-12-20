@@ -98,7 +98,7 @@ sv['api']['environment'].update(DOCUMENTS_PROFILE='synthetic',DEPLOYMENT_ENV='co
 sv['ui']['command']=['python','-m','streamlit','run','/app/ui/app.py','--server.address=0.0.0.0','--server.port=8501','--server.headless=true','--browser.gatherUsageStats=false','--server.fileWatcherType=none']
 sv['ui']['environment'].update(DOCUMENTS_PROFILE='synthetic',DEPLOYMENT_ENV='compose',DOCUMENTS_API_URL='http://api:8001')
 sv['ui']['volumes']=[dict(type='bind',source=str(base/'runtime/state/.streamlit/secrets.toml'),target='/tmp/.streamlit/secrets.toml',read_only=True,bind={'create_host_path':False})]
-sv['gateway'].pop('ports')
+sv['gateway'].pop('ports', None)
 sv['gateway']['environment']['PHASE19_ORIGIN']='https://polymind.private.example:9443'
 for mount in sv['gateway']['volumes']:
     mount['source']=str(base/'runtime/state'/pathlib.Path(mount['target']).name)

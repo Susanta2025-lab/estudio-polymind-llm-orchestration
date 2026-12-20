@@ -1078,6 +1078,76 @@ c.main()
         self.assertEqual(shell('/usr/sbin/nft','list','table','inet',self.c.TABLE),before)
         shell('/usr/sbin/nft','delete','table','inet',self.c.TABLE)
 
+    def test_40_host_gateway_lifetime_readdressing_and_containment(self):
+        """Real wire assertions only; Docker identity, TLS and SSH are separate."""
+        import gateway_endpoint
+        address, alternate = '10.250.4.4', '10.250.4.44'
+        self.rpc('gateway', action='serve', port=9444)
+        self.rpc('ui', action='serve', port=9443)
+
+        def reaches(ip=address, port=9443):
+            try:
+                with socket.create_connection((ip, port), 0.3) as conn:
+                    conn.sendall(b'gateway-check')
+                    return conn.recv(16) == b'ok'
+            except OSError:
+                return False
+
+        # Demonstrate listeners/routes before asserting policy denials.
+        shell('/usr/sbin/nft', 'delete', 'table', 'inet', self.p.TABLE)
+        self.assertTrue(reaches())
+        self.assertTrue(reaches(port=9444))
+        self.assertTrue(reaches('10.250.4.3'))
+        self.p.bootstrap(self.doc)
+        self.assertFalse(reaches())  # Empty bootstrap admits no gateway.
+        self.install(ttl=2)
+        live_set = json.loads(shell('/usr/sbin/nft', '-j', 'list', 'set', 'inet', self.p.TABLE, 'gateway'))
+        self.assertGreater(gateway_endpoint.kernel_member(live_set, address, 2000), 0)
+        self.assertTrue(reaches())
+        self.assertFalse(reaches(port=9444))
+        self.assertFalse(reaches('10.250.4.3'))
+        conn = socket.create_connection((address, 9443), 0.3)
+        conn.settimeout(0.3)
+        try:
+            conn.sendall(b'gateway-expiry')
+            self.assertEqual(conn.recv(16), b'ok')
+            time.sleep(2.2)  # No updater: kernel timeout alone withdraws access.
+            self.rpc('gateway', action='push', token='gateway-expiry')
+            with self.assertRaises(OSError): conn.recv(16)
+            before = self.rpc('gateway', action='count')
+            conn.sendall(b'after-expiry')
+            with self.assertRaises(OSError): conn.recv(16)
+            self.assertEqual(self.rpc('gateway', action='count'), before)
+            self.assertFalse(reaches())
+            expired_set = json.loads(shell('/usr/sbin/nft', '-j', 'list', 'set', 'inet', self.p.TABLE, 'gateway'))
+            with self.assertRaises((ValueError, KeyError)):
+                gateway_endpoint.kernel_member(expired_set, address, 2000)
+        finally:
+            conn.close()
+        self.rpc('gateway', action='ip', args=['addr', 'add', alternate + '/24', 'dev', 'eth0'])
+        try:
+            self.install()  # Stale original IP does not authorize reassigned endpoint.
+            self.assertFalse(reaches(alternate))
+            self.install(bound={**self.bound, 'gateway': alternate})
+            self.assertTrue(reaches(alternate))
+            self.assertFalse(reaches())
+            stale = self.stale_script()
+            with socket.create_connection((alternate, 9443), 0.3) as active:
+                active.settimeout(0.3)
+                active.sendall(b'gateway-rollback')
+                self.assertEqual(active.recv(16), b'ok')
+                self.engage()
+                self.p.nft(stale)  # Late writes cannot undo independent denial.
+                self.rpc('gateway', action='push', token='gateway-rollback')
+                with self.assertRaises(OSError): active.recv(16)
+                self.assertFalse(reaches())
+                self.assertFalse(reaches(alternate))
+                shell('/usr/sbin/nft', 'delete', 'table', 'inet', self.p.TABLE)
+                self.assertFalse(reaches())  # Guard still drops gateway replies.
+                self.assertFalse(reaches(alternate))
+        finally:
+            self.rpc('gateway', action='ip', args=['addr', 'del', alternate + '/24', 'dev', 'eth0'])
+
 
 if __name__ == "__main__":
     if sys.argv[-1:] == ["child"]:

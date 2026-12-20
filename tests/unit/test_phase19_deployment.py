@@ -38,7 +38,8 @@ def test_compose_isolation_and_dependencies():
     assert services['api']['depends_on'] == {s: {'condition': 'service_healthy'} for s in ('redis', 'chroma')}
     assert services['ui']['depends_on']['api']['condition'] == 'service_healthy'
     assert services['gateway']['depends_on']['ui']['condition'] == 'service_healthy'
-    assert services['gateway']['ports'] == ['127.0.0.1:9443:9443']
+    assert 'ports' not in services['gateway']
+    assert services['gateway']['networks'] == ['frontend']
     for name, svc in services.items():
         assert svc['user'] not in {'root', '0', '0:0'}
         assert svc['read_only'] and svc['cap_drop'] == ['ALL']

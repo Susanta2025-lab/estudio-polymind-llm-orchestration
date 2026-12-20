@@ -134,9 +134,10 @@ fixture signing key, fixture consent or localhost certificate in this production
 
 The gateway has an exact `PHASE19_ORIGIN`, TLS >=1.2, host/origin checks and WebSocket forwarding.
 Incoming forwarded headers are discarded. It only proxies Streamlit: API health, metrics and
-operator endpoints have no gateway route. TLS is bound to **127.0.0.1:9443** on the host; use
-an approved private tunnel preserving the reviewed hostname/certificate. No app/container
-port is bound publicly. Backend/frontend Docker networks are internal; only API/UI have an
+operator endpoints have no gateway route. The gateway has **no host publication**. Use its
+verified current private frontend IPv4 as the SSH remote destination, retaining Windows
+loopback binding and the reviewed hostname/certificate (see the production correction below).
+Backend/frontend Docker networks are internal; only API/UI have an
 egress network for reviewed identity/provider HTTPS. Enforce the outbound allowlist at the
 host/network boundary; Compose's egress network is not a destination firewall.
 
@@ -368,10 +369,11 @@ Phase 19B continuation; see the [readiness report and operator packet](../codex/
 A1 resource/spending approval and A2 identity/network administration approval are still absent.
 Do not run the cloud lifecycle commands above on that basis. West Europe has zero Basv2/DASv5
 family quota in the observed subscription. Quota remediation, the private tunnel/egress route,
-billing owner and exact window need explicit decisions before deployment. The existing
-`127.0.0.1:9443` binding requires a tunnel that actually reaches host loopback; a VPN route to
+billing owner and exact window need explicit decisions before deployment. The
+historical `127.0.0.1:9443` binding required a tunnel that actually reached host loopback; a VPN route to
 the VM's private address alone does not expose this listener. No listener change is authorized
-or implemented here. A3–A5 remain separate prerequisites for every later real-model plan.
+or implemented by that dated update. The 20 December correction below supersedes this route.
+A3–A5 remain separate prerequisites for every later real-model plan.
 
 Phase 19A Readiness Assessment is COMPLETE. Phase 19B Offline Implementation, Azure
 Deployment, Live Integration and Validation is ACTIVE; real Entra/browser, synthetic cloud,
@@ -563,7 +565,8 @@ before enabling governed execution; no signing or new live record is performed h
 
 **Gate D — Controlled application startup.** After lifecycle authorization, start the single
 API/runner using `serve`, then UI and gateway through existing health ordering. Retain lock,
-read-only roots/capability drops and `127.0.0.1:9443` only. Missing state, unsafe modes, missing
+read-only roots/capability drops, no gateway publication and Windows loopback-only tunneling.
+Missing state, unsafe modes, missing
 credentials, dependency/JWKS failure or unsettled obligations must remain unavailable. Check
 real private HTTPS/WebSockets and native Entra browser/API access only when authorized;
 exercise wrong-user/tenant/role and cross-owner denial. Login/refresh/restart do not grant
@@ -596,15 +599,15 @@ creation, hosts/trust changes and production startup need separate authorization
 | Exact native OIDC and Entra Web callback | `https://polymind.test:9443/oauth2callback` |
 | HTTP Host / WebSocket Origin | `polymind.test:9443` / `https://polymind.test:9443` |
 | Windows hosts mapping | `127.0.0.1 polymind.test` |
-| Windows SSH bind / remote forwarding target | `127.0.0.1:9443` / `127.0.0.1:9443` |
-| VM published gateway / container TLS port | `127.0.0.1:9443:9443` / `9443` |
+| Windows SSH bind / remote forwarding target (20 December correction) | `127.0.0.1:9443` / verified active gateway private IPv4, TCP `9443` |
+| VM gateway publication / container TLS port (20 December correction) | None / `9443` |
 | Server certificate SAN / minimum TLS | `DNS:polymind.test` / TLS 1.2 |
 | Certificate approach | Dedicated private CA-signed server certificate |
 
 `.test` is for this bounded private verification environment. No public DNS, public listener,
 public CA, new service or infrastructure is required. Another explicitly approved private
 hostname remains supported by the generic gateway; change the whole contract together.
-The container listens on its own interface; Docker publishes it only on VM loopback.
+The container listens on its own interface; the corrected profile publishes no host port.
 
 ### Gate A — Current identity and configuration evidence
 
@@ -782,8 +785,9 @@ infer it from the directory role assignment. Freeze new reviewed bindings where 
 ### Windows hostname resolution and private tunnel — future PowerShell procedure
 
 The intended path is Windows browser → `polymind.test:9443` → Windows loopback →
-Windows-native OpenSSH over the existing Tailscale route → VM loopback `127.0.0.1:9443` →
-Docker gateway → Streamlit → internal FastAPI. Hosts resolution changes the connection
+Windows-native OpenSSH over the existing Tailscale route → verified gateway private IPv4:9443
+on the VM internal frontend bridge → Docker gateway → Streamlit → internal FastAPI.
+Hosts resolution changes the connection
 address only; URL hostname, TLS SNI/name verification, HTTP Host and WebSocket Origin stay
 `polymind.test` with the selected port. Do not browse to a loopback IP or VM IP URL.
 
@@ -814,8 +818,11 @@ known_hosts as well as any historical WSL entry: they are different files.
 
 ```powershell
 $Phase19VmTarget = '<APPROVED_VM_ACCOUNT>@<VERIFIED_VM_TAILSCALE_IP_OR_APPROVED_SSH_ALIAS>'
-# Foreground Windows ssh.exe; all placeholders must be resolved before execution.
-ssh.exe -N -T -o ExitOnForwardFailure=yes -o StrictHostKeyChecking=yes -o IdentitiesOnly=yes -i "<APPROVED_WINDOWS_SSH_KEY_PATH>" -L 127.0.0.1:9443:127.0.0.1:9443 $Phase19VmTarget
+# Use only the freshly verified production discovery result described below.
+$Phase19GatewayIpv4 = '<VERIFIED_CURRENT_GATEWAY_PRIVATE_IPV4>'
+if ($Phase19GatewayIpv4 -notmatch '^([0-9]{1,3}\.){3}[0-9]{1,3}$') { throw 'Resolve the verified IPv4 first.' }
+# Foreground Windows ssh.exe; all placeholders and destination restrictions must be resolved.
+ssh.exe -N -T -o ExitOnForwardFailure=yes -o StrictHostKeyChecking=yes -o IdentitiesOnly=yes -i "<APPROVED_WINDOWS_SSH_KEY_PATH>" -L "127.0.0.1:9443:${Phase19GatewayIpv4}:9443" $Phase19VmTarget
 ```
 
 Once later-authorized gateway startup, trusted TLS and tunnel are ready, open
@@ -825,6 +832,77 @@ foreground; close the browser session/log out as appropriate, then Ctrl+C in tha
 and confirm the listener disappears. Reuse existing verified Tailscale/OpenSSH, no new route.
 A WSL-bound forward is a different network endpoint: Windows-to-WSL localhost forwarding
 was **not verified** here. Do not assume it works or broaden the bind to `0.0.0.0` to compensate.
+
+### 20 December 2026 — Production gateway correction, pending operational acceptance
+
+The correction removes only the gateway port request from the external Compose file.
+Its exclusive internal frontend attachment, privileges, origin/callback, TLS proxy and
+production `up --wait` health ordering are retained. The successful LR-04 rehearsal supplies
+startup/connectivity evidence only; **never** substitute its unresolved API readiness or
+synthetic inputs for production readiness. Historical reports and the local rehearsal kit
+are unchanged. See the [correction report](../codex/reports/phase_19b_b03_production_gateway_correction.md).
+
+After successor approval and separately authorized installation/startup, install the reviewed
+`maintenance/phase19/gateway_endpoint.py` as root:root 0644 alongside the unchanged installed
+host policy at `/usr/local/lib/polymind/gateway_endpoint.py`. Execute from an authenticated
+VM management session, using the approved immutable application reference, never a mutable tag:
+
+```bash
+sudo /usr/bin/python3 -I /usr/local/lib/polymind/gateway_endpoint.py \
+  --image-reference '<APPROVED_APPLICATION_REPOSITORY@sha256:DIGEST>'
+```
+
+This observer uses the existing root-custodied policy and admission checks. It requires the
+approved policy window, active application service, exact five-service topology/image admission,
+one healthy gateway, matching immutable reference and image ID, no requested/effective publication,
+exclusive internal `pm19-front` bridge and matching network/endpoint IDs, subnet, IPv4 and MAC.
+It checks the applied kernel rules against the policy generator and requires exactly the same
+address in the active, unexpired `gateway` set. It rechecks topology and admission before returning
+an allowlisted JSON observation. It issues no permission or service restart. Missing/stale/foreign,
+ambiguous, unhealthy, bootstrap-only or contained state is a refusal. Discovery is not proof of API
+readiness, authenticated browser access or a durable endpoint lease.
+
+Use the returned `ipv4` immediately as `$Phase19GatewayIpv4` in the Windows procedure above.
+Keep the JSON in existing private evidence custody. Preserve `https://polymind.test:9443`, its
+exact `/oauth2callback`, SNI/Host/Origin and existing chain/hostname/CRL verification. Do not use
+an IP URL, certificate bypass, new origin, external network or provider request.
+
+**SSH destination authorization is a separate required correspondence check.** The current VM's
+effective sshd/account/key restrictions were not inspected here. A previous loopback-only
+`PermitOpen`/key `permitopen` target will reject the corrected destination. Under existing
+operator administration authorization, scope local TCP forwarding for the approved account/key
+to the verified numeric gateway address and port 9443 only. Retain `AllowTcpForwarding local`
+and `GatewayPorts no` (or stricter existing controls). Check effective Match/account settings
+with `sshd -T -C` and authorized-key restrictions; require another destination/port to be denied.
+Do not replace an exact destination with `any`, a subnet or unrestricted forwarding. No sshd,
+key restriction or sudo policy is changed by this patch.
+
+Close the tunnel on gateway recreation/readdressing, service restart, policy/window expiry,
+containment, rollback or any failed discovery; discard its old address. Repeat discovery and
+separately reconcile the exact SSH destination before reopening. Never reuse saved output.
+B03 atomically replaces the gateway set on refresh and bounds stale membership by its existing
+kernel timeout; it does not supply an atomic Docker/SSH lease or instantaneous address-reuse
+revocation. Do not run competing topology/configuration writers during discovery/use. Existing
+fail-closed permissions and independent rollback remain necessary even after an observation.
+
+The [targeted network validation](phase_19_network_policy.md#production-gateway-correction--targeted-wire-validation)
+completed under separate operator authorization on 20 December 2026: exactly one `test_40` passed
+in 7.402 seconds, completion 09:41:50Z, exit 0 and scoped cleanup VERIFIED in the operator closure.
+The private archive SHA-256 is
+`378d39f7102feca4bd45c928a7a80dfff18b13673376848a85d064964db78b05`; its log and closure were
+read and hash-verified without rerunning anything. The guest is operator-reported OFF.
+
+This verifies the gateway-specific namespace/nftables behavior, including the timed-set parser,
+denials, expiry, address binding and retained independent containment. It does not verify actual
+production Docker recreation/discovery, effective sshd/PermitOpen, the private TLS/CRL/native-auth
+path, full production readiness or scheduled Azure rollback. The two-file archive has no runtime
+input manifest or raw cleanup query; source attribution uses retained staging records and the
+operator's execution statement. See the [reconciled correction report](../codex/reports/phase_19b_b03_production_gateway_correction.md).
+
+No repeat, VM activation, checkpoint operation or image staging follows from this update.
+Public artifacts are ready for narrow operator review; successor populated configuration and
+other operational approvals remain pending. Production installation, Azure activation, provider
+inference and the fourth trial remain unauthorized. Operational Gate A remains **BLOCKED**.
 
 ### Dedicated private CA and server TLS — future reviewed procedure
 

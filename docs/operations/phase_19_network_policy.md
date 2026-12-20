@@ -1,10 +1,16 @@
 # Phase 19 B03 IP containment candidate
 
+Current gateway correction: see the [20 December compatibility assessment and accepted targeted
+wire result](#production-gateway-correction--targeted-wire-validation). Historical acceptance
+and recovery procedures below remain unchanged in scope.
+
 This is the current B03 acceptance definition for the approved, bounded, single-operator
 synthetic pilot. It supersedes the earlier hostname/SNI contract only within that scope.
 No Azure installation, activation, inference, signing or spending is authorized here.
-B03 remains UNRESOLVED; Operational Gate A remains BLOCKED; the VM remains operator-reported
-DEALLOCATED. Exact validity bounds, decision records and separate operational windows remain
+The targeted Hyper-V namespace component is PASS; B03 production/Azure operational acceptance
+remains UNRESOLVED. Operational Gate A remains BLOCKED; the Azure VM retains its historical
+operator-reported DEALLOCATED status, without a fresh query. Exact validity bounds, decision
+records and separate operational windows remain
 in operator custody outside Git. Scope expansion requires a new security decision.
 
 ## Acceptance contract
@@ -59,10 +65,12 @@ No host packages were installed by offline engineering. The maintained DNS-clien
 must be verified or separately installed under the future installation authorization.
 
 Sets and profile chains update in one nft transaction. Timed entries have at most 60 seconds'
-freshness, shortened by TTL/window bounds and a transaction margin. Kernel absolute deadline
-checks prevent delayed updates from extending DNS/window authority. Trusted UTC/PHC0 remains
-required. Application permissions are withdrawn before resolution, with no last-known-good
-renewal on failure. Private root-only provenance lives under `/run/polymind-network`.
+freshness, shortened by TTL/window bounds and a transaction margin. External HTTPS profiles use
+kernel absolute deadlines against delayed DNS/window permission updates. Trusted UTC/PHC0 remains
+required. External application permissions and API/UI bindings are withdrawn before resolution, with no
+last-known-good renewal on failure. The gateway set retains its existing short kernel timeout
+until the complete replacement transaction; it is not withdrawn at the beginning of each cycle.
+Private root-only provenance lives under `/run/polymind-network`.
 Kernel denial logging is rate limited to connection metadata; updater logs are fixed status
 messages. No credential, payload or DNS question logging is introduced.
 
@@ -1288,3 +1296,103 @@ operator custody must preserve this directory off the disposable VM and verify e
 hash plus the printed manifest hash. If durable/off-VM custody cannot be verified, STOP disposal and
 retain the disk under the separately authorized lifecycle procedure. This document performs no
 transfer, provisioning, shutdown or deallocation.
+
+
+<a id="production-gateway-correction--bounded-pending-wire-check"></a>
+
+## Production gateway correction — targeted wire validation
+
+The production gateway no longer requests a host port. Host-originated TCP9443 on `pm19-front`
+already uses `ip daddr @gateway`; replies require `ip saddr @gateway`, TCP source port 9443 and
+established state before the workload-bridge deny. Other destinations/ports remain denied.
+The gateway stays exclusively on the internal frontend network. `network_policy.py`,
+`network_containment.py`, `network_rollback.py` and every accepted systemd unit/drop-in are
+byte-identical to the accepted baseline. No new firewall exception is required by this route.
+
+Source/model compatibility is now supported by the accepted real namespace/nftables `test_40`
+execution below. It is not complete production Docker/SSH/TLS or Azure operational acceptance.
+The [host observer](../../maintenance/phase19/gateway_endpoint.py) uses existing full Docker
+inventory and bootstrap admission, verifies the gateway identity, health, private endpoint and
+absence of publication, validates kernel policy semantics, then checks the exact timed gateway
+set member. The [VM guide](phase_19_vm.md#20-december-2026--production-gateway-correction-pending-operational-acceptance)
+requires current exact SSH destination authorization. It never uses an arbitrary inspected IP.
+
+On refresh the full set transaction flushes/replaces the old gateway address. No valid topology
+means no replacement gateway permission; a previously admitted entry can persist until replacement
+or its original kernel timeout. The watcher intentionally omits `gateway` from the early pre-DNS
+withdrawal. Fresh bindings receive at most `MAX_AGE - APPLY_MARGIN` (normally 50 seconds), shortened
+by remaining window and preparation time. The gateway rule uses set timeout, not the external
+HTTPS profile's absolute-deadline chain. A delayed transaction is therefore not a new absolute
+window proof: the observer additionally rejects an expired policy/window and a kernel lifetime
+beyond the remaining window. Do not retain prepared transactions, freeze/replay updates or infer
+instantaneous revocation of recycled addresses. Trusted root/Docker custody and the existing
+bounded freshness contract remain assumptions. Any stronger freshness requirement needs separate
+assessment; this patch does not change accepted enforcement or claim an atomic Docker/SSH lease.
+
+Bootstrap installs empty sets. Active/stopped containment removes application admission, while
+the independent priority -50 INPUT drop on `pm19-*` prevents gateway replies even if a stale
+policy writer restores `@gateway` or the managed policy table is later removed. This denies usable
+TCP/TLS access; it does not assert that every outgoing SYN is stopped by an OUTPUT rollback hook
+(the independent guard has no OUTPUT hook). The callback withdraws `gateway` with other application
+sets and stops workloads before deleting its managed table, retaining independent containment.
+No automatic restart/recovery or old-loopback forwarding fallback is permitted.
+
+Existing `WirePolicy.test_02` has a real host-to-gateway exchange in isolated network namespaces.
+Its address/MAC rotation and established-flow expiry cases (`test_03`, `test_04`, `test_08`) concern
+API egress. The stale-writer/rollback cases enforce real nftables drops with synthetic manager and
+Docker state; they are not actual Docker publication, TLS, SSH or full systemd proofs. The separate
+rollback fixture also models service/Docker state. Accepted real-systemd normal/R1–R4 evidence is
+retained and need not be repeated for unchanged controls.
+
+### Accepted Hyper-V run — 20 December 2026
+
+The operator completed only `test_40_host_gateway_lifetime_readdressing_and_containment`:
+**PASS**, exactly **1 test**, **7.402 seconds**, completion **2026-12-20T09:41:50Z**.
+Exit **0** and scoped container absence **VERIFIED** are recorded as operator closure evidence.
+The Hyper-V guest is operator-reported **OFF**; no fresh power-state query is part of reconciliation.
+
+The private `gateway-wire-20261220.tar` is **10240 bytes**, freshly verified as
+`378d39f7102feca4bd45c928a7a80dfff18b13673376848a85d064964db78b05`, matching the operator's
+guest/Windows SHA-256. It contains only:
+
+| Member | Bytes | SHA-256 |
+|---|---:|---|
+| `gateway-wire.log` | 377 | `65884a9d243a67e4a24133bbbf70ff17083f23b07bd84afbe036fe69c8551d21` |
+| `gateway-wire-closure.txt` | 163 | `d782fd2afa340107b3cf9747bb593cd8229d757f295beb9edf518383eac65963` |
+
+Both members are regular files with archived mode 0600. The archive stays in existing private
+operator custody; no raw payload, VM identity, address or custody path is published. The
+[production correction report](../codex/reports/phase_19b_b03_production_gateway_correction.md#41-accepted-hyper-v-gateway-wire-execution)
+records the result, historical staging correspondence, confidentiality review and evidence limits.
+
+The passing assertions cover positive listener controls, empty-set bootstrap denial, exact host
+gateway TCP9443 access, other port/destination denial, the observer's live/expired nft JSON parser,
+kernel expiry of new and established gateway traffic, stale/changed address membership, independent
+containment despite stale writes and retained denial after managed-table removal. All traffic and
+nftables changes were confined to the network-none maintenance container and child namespaces.
+The alternate-address test is not actual Docker recreation; PID1/cgroup/Docker lifecycle are fixtures.
+
+The run archive does not include runtime source/tool/image inventories, packet traces or a raw
+Docker absence query. Source correspondence relies on the retained authenticated staging records,
+unchanged six public source hashes and operator execution attribution. The log proves the named
+unittest result; the closure attests exit/cleanup. It does not independently establish VM power state.
+
+The separately authorized preparation reconstructed successor test tools in private persistent
+custody without system installation. Maintenance admission used the exact canonical OCI index and
+its platform/config/ordered layer graph: default image enumeration had hidden the untagged image,
+and workstation/guest `Image.Size` equality was not portable. The historical refusals and corrected
+admission receipt remain intact. Those corrections did not change production enforcement or
+the public test sources; no staging, package download or image operation was repeated for this update.
+
+The bounded `--gateway-only` procedure is now a completed evidence lane, not a pending instruction
+or authorization to run again. Any future repeat needs its own operator scope, verified guest
+identity, immutable inputs, bounded runner and evidence/cleanup closure; it must not disconnect
+management or restore a checkpoint merely to repeat accepted proof. No repeat, checkpoint restore,
+VM start/rebuild, image reload or additional engineering is authorized by this reconciliation.
+
+Accepted evidence supplies **gateway-specific real namespace wire behavior**. Actual production
+Docker endpoint admission/no-publication, effective SSH destination restrictions, TLS/CRL/native
+authentication, full production readiness and scheduled Azure rollback remain separate gates.
+Existing normal real-systemd/R1–R4 acceptance is retained. Artifact review may now use this targeted
+receipt, but successor artifact/private configuration approvals and operational currency still
+require their existing reconciliation. Operational Gate A remains **BLOCKED**.
