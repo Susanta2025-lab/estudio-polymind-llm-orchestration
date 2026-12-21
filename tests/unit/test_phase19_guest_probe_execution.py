@@ -909,11 +909,20 @@ def test_control_evidence_preflight_refuses_untrusted_inputs(guest,fault):
 def test_prospective_source_bindings_match_public_artifacts():
     import hashlib
     trial=load_trial();helper=hashlib.sha256(HELPER.read_bytes()).hexdigest();probe=hashlib.sha256(PROBE.read_bytes()).hexdigest()
+    driver=load_recovery_trial()
     document=(ROOT/'docs/operations/phase_19_network_policy.md').read_text()
-    assert trial.PROBE_SHA==probe and trial.HELPER_SHA==helper
-    assert "probe_sha='"+probe+"'" in document and "helper_sha='"+helper+"'" in document
+    # Current wrappers pin the accepted successor sources, not historical defaults.
+    assert trial.PROBE_SHA==probe=='930aa258dae46a736f0815b873d0ad5de31d2b92d7f442e7dc9d737dbca06cca'
+    assert trial.HELPER_SHA==helper=='88733f155c7650b564478c1e567f2d7cd7dc84bde1e45fc757550dbdb5e10096'
+    assert hashlib.sha256((ROOT/'tests/phase19_shutdown_trial.py').read_bytes()).hexdigest()==driver.NORMAL_SHA=='21f39a326bcefc6af268510de976b60b5287cae9cf6b90ead80d38e91b7a2765'
+    # Frozen documentation and the embedded recovery body keep their identities.
+    body=driver.recovery_body(document.encode())
+    assert hashlib.sha256(body).hexdigest()==driver.RECOVERY_SHA=='4ae9d4f10b43d67e5a24f34b2444cfd07eaa456c138912526d05a83f26ddf92d'
+    assert "probe_sha='"+probe+"'" in body.decode()
+    assert "helper_sha='f5c1aa389349ba29ce0b9a060e4123db5a52c9a1d4ce6cedef521399f23ccb04'" in body.decode()
+    assert '| network_containment.py | f5c1aa389349ba29ce0b9a060e4123db5a52c9a1d4ce6cedef521399f23ccb04 |' in document
+    assert '| trial.py | e1211bd82c64d3447ae99a2fe931df4baa6d496629a23a220b68fa475041226e |' in document
     assert "hashlib.sha256(raw).hexdigest()=='"+probe+"'" in document
-    assert hashlib.sha256((ROOT/'tests/phase19_shutdown_trial.py').read_bytes()).hexdigest() in document
 
 
 def export_module(guest):

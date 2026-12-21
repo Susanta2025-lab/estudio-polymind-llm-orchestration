@@ -4,6 +4,7 @@ import builtins
 import getpass
 import json
 import os
+import stat
 from concurrent.futures import ThreadPoolExecutor
 
 import pytest
@@ -16,14 +17,23 @@ from tests.credential_transfer_fixtures import approval  # noqa: E402
 pytest_plugins = ["tests.credential_transfer_fixtures"]
 
 
-def test_receiver_verification_precedes_final_network_directory_custody(receiver, private_fs):
+@pytest.mark.parametrize('creation_umask', [0o022, 0o077], ids=['umask-0022', 'umask-0077'])
+def test_receiver_verification_precedes_final_network_directory_custody(receiver, private_fs, creation_umask):
     base = private_fs / 'synthetic-etc-polymind'
-    base.mkdir(mode=0o710)
+    previous_umask = os.umask(creation_umask)
+    try:
+        base.mkdir(mode=0o710)
+    finally:
+        os.umask(previous_umask)
+    # mkdir's requested mode is masked; establish the exact receiver contract.
+    base.chmod(0o710)
+    assert stat.S_IMODE(base.stat().st_mode) == 0o710
     with receiver.directory(base, mode=0o710, group=receiver.APP_GID):
         pass
     # This is a preparatory transition only. The receiver deliberately refuses
     # runtime custody; it must not be rerun after finalization/sealing.
     base.chmod(0o700)
+    assert stat.S_IMODE(base.stat().st_mode) == 0o700
     with pytest.raises(receiver.Rejected):
         with receiver.directory(base, mode=0o710, group=receiver.APP_GID):
             pytest.fail('receiver accepted the runtime-only mode')
