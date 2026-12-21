@@ -14,7 +14,7 @@ from itertools import islice
 from pathlib import Path
 
 WORK=Path('/run/b03-shutdown-proof-v2')
-NORMAL_SHA='e1211bd82c64d3447ae99a2fe931df4baa6d496629a23a220b68fa475041226e'
+NORMAL_SHA='21f39a326bcefc6af268510de976b60b5287cae9cf6b90ead80d38e91b7a2765'
 RECOVERY_SHA='4ae9d4f10b43d67e5a24f34b2444cfd07eaa456c138912526d05a83f26ddf92d'
 CHECKPOINTS={'startup':'start','inhibited':'inhibit','restored':'restored-status','interrupted':'inhibit'}
 

@@ -1091,9 +1091,9 @@ def test_recovery_trial_driver_never_broadens_failure_authority(guest,failure):
 def test_recovery_validation_pins_preserve_the_accepted_sources():
     import hashlib
     driver=load_recovery_trial()
-    assert hashlib.sha256(HELPER.read_bytes()).hexdigest()=='f5c1aa389349ba29ce0b9a060e4123db5a52c9a1d4ce6cedef521399f23ccb04'
+    assert hashlib.sha256(HELPER.read_bytes()).hexdigest()=='88733f155c7650b564478c1e567f2d7cd7dc84bde1e45fc757550dbdb5e10096'
     assert hashlib.sha256(PROBE.read_bytes()).hexdigest()=='930aa258dae46a736f0815b873d0ad5de31d2b92d7f442e7dc9d737dbca06cca'
-    assert hashlib.sha256((ROOT/'tests/phase19_shutdown_trial.py').read_bytes()).hexdigest()==driver.NORMAL_SHA=='e1211bd82c64d3447ae99a2fe931df4baa6d496629a23a220b68fa475041226e'
+    assert hashlib.sha256((ROOT/'tests/phase19_shutdown_trial.py').read_bytes()).hexdigest()==driver.NORMAL_SHA=='21f39a326bcefc6af268510de976b60b5287cae9cf6b90ead80d38e91b7a2765'
     document=(ROOT/'docs/operations/phase_19_network_policy.md').read_bytes()
     assert driver.recovery_body(document)==recovery_body().encode()
     with pytest.raises(AssertionError,match='unreviewed recovery procedure'):

@@ -15,7 +15,7 @@ import time
 from types import SimpleNamespace
 
 POLICY_PROGRAM = Path('/usr/local/lib/polymind/network_policy.py')
-POLICY_SHA256 = 'b13e807436d6b798f6d32d909c312f9a28a1b92806f134aeab55b689cc784da4'
+POLICY_SHA256 = '4f3a470b3394cfc34e3f5c858e1906134da62aa0fa93bd771b55870f7bc3c828'
 POLICY = Path('/etc/polymind/network-policy.json')
 PROJECT = 'polymind19'
 FRONTEND = PROJECT + '_frontend'

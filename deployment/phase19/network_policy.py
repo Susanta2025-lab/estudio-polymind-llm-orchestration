@@ -95,7 +95,8 @@ def validate(doc):
     if set(doc["names"]) != PROFILES:
         raise PolicyError("profile inventory")
     for profile, names in doc["names"].items():
-        if not isinstance(names, list) or not 1 <= len(names) <= 8:
+        minimum = 0 if profile == "host_udp" else 1
+        if not isinstance(names, list) or not minimum <= len(names) <= 8:
             raise PolicyError("missing approved names")
         if len(set(names)) != len(names) or any(name(n) != n for n in names):
             raise PolicyError("noncanonical names")
@@ -604,6 +605,13 @@ def snapshot(doc, bound, resolver=resolve, now=None, provenance=None):
     remaining = min(utc(doc["window"]["until"]), utc(doc["valid_until"])) - now
     began = time.monotonic()
     for profile in sorted(PROFILES):
+        if profile == "host_udp" and doc["names"][profile] == []:
+            addresses[profile] = set()
+            entries[profile] = []
+            entries.deadlines[profile] = now
+            if provenance is not None:
+                provenance[profile] = []
+            continue
         try:
             results = [resolver(n, denied) for n in doc["names"][profile]]
             if provenance is not None:
@@ -712,8 +720,11 @@ def main(*, program=None):
         else:
             while True:
                 # Withdraw before slow/failing DNS or topology checks; no LKG.
-                nft(replace_sets({}, selected=("provider", "api_identity", "ui_identity",
-                                               "api_binding", "ui_binding", "api_return", "ui_return")))
+                cleared = ("provider", "api_identity", "ui_identity", "api_binding",
+                           "ui_binding", "api_return", "ui_return")
+                if doc["names"]["host_udp"] == []:
+                    cleared += ("host_udp",)
+                nft(replace_sets({}, selected=cleared))
                 try:
                     try:
                         bound = inventory(doc)

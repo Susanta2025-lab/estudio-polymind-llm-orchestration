@@ -19,6 +19,12 @@ def test_rehearsal_retains_production_contracts_and_hardening():
     for name, service in local['services'].items():
         original = production['services'][name]
         changed = {'image', 'volumes', 'networks', 'pull_policy'}
+        if name == 'ui':
+            # The accepted historical kit stays frozen; production now forms
+            # its five-service inventory before identity readiness is possible.
+            changed.add('depends_on')
+            assert service['depends_on']['api']['condition'] == 'service_healthy'
+            assert original['depends_on']['api']['condition'] == 'service_started'
         if name == 'gateway':
             changed.update({'environment', 'ports'})
             expected = dict(original['environment'], PHASE19_ORIGIN='https://polymind.test:9443')

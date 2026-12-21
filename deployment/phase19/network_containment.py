@@ -46,7 +46,7 @@ BOOTSTRAP = Path('/run/polymind-network/bootstrap.json')
 POLICY = Path('/etc/polymind/network-policy.json')
 POLICY_PROGRAM = Path('/usr/local/lib/polymind/network_policy.py')
 # Reviewed generator identity, transitively bound by this helper's existing seal.
-POLICY_PROGRAM_SHA256 = 'b13e807436d6b798f6d32d909c312f9a28a1b92806f134aeab55b689cc784da4'
+POLICY_PROGRAM_SHA256 = '4f3a470b3394cfc34e3f5c858e1906134da62aa0fa93bd771b55870f7bc3c828'
 POLICY_TABLE = 'polymind19'
 PROPERTIES = ('Id', 'LoadState', 'ActiveState', 'SubState', 'Job', 'MainPID',
               'ControlPID', 'TasksCurrent', 'ControlGroup', 'Slice', 'InvocationID',

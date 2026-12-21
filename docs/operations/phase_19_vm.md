@@ -1205,3 +1205,14 @@ provisioning is conditional design only; trust,
 revocation and permission records are not accepted by this receiver. Preserve all existing
 Gates A–E and independent source/privacy/provider/finance/quota/execution approvals. No runtime,
 authority, image or operational configuration was replaced. Gate A BLOCKED; 19B ACTIVE; 19C NOT_STARTED.
+
+
+### 21 December 2026 — Deployment integration successor
+
+Use the [consolidated B03 integration supplement](phase_19_b03_deployment_integration.md)
+for the corrected UI/API startup condition, credential-to-runtime directory custody order,
+seven-authority provisioning/check ordering and remaining recovery prerequisites. Existing
+V4 installation/manifest/containment/timer order is retained with new prospective source pins.
+The historical preparation and successful guest checks are not a production cold-start result.
+New private candidates and populated bindings require their own operator acceptance; no
+activation, initialization, production install or provider operation is authorized here.

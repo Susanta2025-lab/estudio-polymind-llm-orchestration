@@ -395,3 +395,15 @@ identical rebuilds from mutable Ubuntu package repositories. No push or producti
 is part of this workflow. Application-owned 0600 files remain writable by their owner; the
 production read-only Docker mounts are a separate protection. TLS publication remains atomic
 per file, not as a pair; services-stopped and explicit verification prerequisites still apply.
+
+
+## 21 December 2026 — B03 final runtime custody
+
+The receiver's 0710 root/application-group contract remains unchanged. In a separately
+authorized fresh B03 installation, complete all receiver work before finalizing the parent
+mode to 0700 and before any containment preparation/sealing/enforcement. See the
+[consolidated integration sequence](phase_19_b03_deployment_integration.md#directory-custody-is-a-sequence-not-simultaneous-validation).
+Do not rerun receiver verification or toggle directory modes in an active sealed session.
+The application uses reviewed file/directory binds opened by Docker root; preserve each
+source inode's application ownership and private mode. This supplement performs no real
+credential installation or directory change and grants no future maintenance bypass.

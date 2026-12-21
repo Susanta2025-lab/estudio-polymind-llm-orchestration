@@ -80,7 +80,9 @@ services:
       timeout: 4s
       retries: 6
     depends_on:
-      api: {condition: service_healthy}
+      # Form the complete attributed topology before API identity readiness.
+      # The final Compose --wait still requires every healthcheck to pass.
+      api: {condition: service_started}
 
   gateway:
     <<: *app

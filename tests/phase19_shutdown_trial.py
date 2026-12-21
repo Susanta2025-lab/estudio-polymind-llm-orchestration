@@ -14,7 +14,7 @@ from pathlib import Path
 
 WORK = Path('/run/b03-shutdown-proof-v2')
 PROBE_SHA = '930aa258dae46a736f0815b873d0ad5de31d2b92d7f442e7dc9d737dbca06cca'
-HELPER_SHA = 'f5c1aa389349ba29ce0b9a060e4123db5a52c9a1d4ce6cedef521399f23ccb04'
+HELPER_SHA = '88733f155c7650b564478c1e567f2d7cd7dc84bde1e45fc757550dbdb5e10096'
 STAGES = (('prepare',30),('reload',30),('dependency',40),('start',30),
           ('active',30),('exec-condition',60),('inhibit',30),('stop',30),
           ('stopped',30),('restored-status',30),('kernel',60),('lifetime',60),

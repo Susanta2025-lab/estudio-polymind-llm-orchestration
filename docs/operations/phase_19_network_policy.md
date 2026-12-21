@@ -1396,3 +1396,17 @@ authentication, full production readiness and scheduled Azure rollback remain se
 Existing normal real-systemd/R1–R4 acceptance is retained. Artifact review may now use this targeted
 receipt, but successor artifact/private configuration approvals and operational currency still
 require their existing reconciliation. Operational Gate A remains **BLOCKED**.
+
+
+## 21 December 2026 — Deployment integration supersession
+
+The [integration successor](phase_19_b03_deployment_integration.md) defines explicitly empty
+`names.host_udp`, pre-DNS withdrawal, the required successor policy/helper/observer pins and
+corrected startup/custody/lifecycle order. The eight-name HTTPS limit is unchanged.
+Historical pin tables and the embedded recovery body above retain their frozen identities.
+The successor recovery driver supplies current wrapper probe/helper pins explicitly; do not
+run the historical standalone default-hash invocation against new source bytes. No accepted
+normal/R1–R4/Hyper-V/Azure campaign is repeated or newly extended by those pin substitutions.
+Exact Agent result-return dependencies and recovery after timed host permission withdrawal
+remain unresolved. Keep that operational blocker visible; neither an empty UDP profile nor
+WireServer reachability establishes independent return-channel availability. Gate A BLOCKED.

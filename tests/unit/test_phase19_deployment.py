@@ -36,7 +36,7 @@ def test_compose_isolation_and_dependencies():
     services = doc['services']
     assert set(services) == {'api', 'ui', 'gateway', 'redis', 'chroma'}
     assert services['api']['depends_on'] == {s: {'condition': 'service_healthy'} for s in ('redis', 'chroma')}
-    assert services['ui']['depends_on']['api']['condition'] == 'service_healthy'
+    assert services['ui']['depends_on']['api']['condition'] == 'service_started'
     assert services['gateway']['depends_on']['ui']['condition'] == 'service_healthy'
     assert 'ports' not in services['gateway']
     assert services['gateway']['networks'] == ['frontend']
@@ -58,6 +58,44 @@ def test_compose_isolation_and_dependencies():
     assert services['api']['command'] == ['python', '-m', 'deployment.phase19', 'serve', '/state']
     assert all(m['read_only'] for m in services['gateway']['volumes'])
     assert 'development.document_demo' not in (REPO / 'docker-compose.phase19.yml').read_text()
+
+
+def test_cold_start_forms_inventory_before_jwks_readiness():
+    """Model the actual Compose conditions, not Azure transport or readiness success."""
+    from copy import deepcopy
+    doc = yaml.safe_load((REPO / 'docker-compose.phase19.yml').read_text())
+    services = doc['services']
+    assert '/ready' in services['api']['healthcheck']['test'][-1]
+    assert '/_stcore/health' in services['ui']['healthcheck']['test'][-1]
+    assert "socket.create_connection" in services['gateway']['healthcheck']['test'][-1]
+    unit = (REPO / 'deployment/phase19/polymind.service').read_text()
+    assert 'up -d --wait --wait-timeout 240' in unit
+
+    def settle(contracts, *, jwks_available):
+        running, healthy = set(), set()
+        while True:
+            before = running.copy(), healthy.copy()
+            for name, service in contracts.items():
+                if all(dep in (healthy if rule['condition'] == 'service_healthy' else running)
+                       for dep, rule in service.get('depends_on', {}).items()):
+                    running.add(name)
+            # Vendor health and Streamlit's local health endpoint do not need API
+            # JWKS. Gateway socket health follows its local UI prerequisite.
+            healthy.update(running - {'api'})
+            # Actual inventory requires all five running services. API readiness
+            # additionally needs successful identity acquisition; never fake it.
+            if running == set(contracts) and jwks_available:
+                healthy.add('api')
+            if before == (running, healthy):
+                return running, healthy
+
+    running, healthy = settle(services, jwks_available=False)
+    assert running == set(services) and 'api' not in healthy
+    assert healthy != set(services)  # --wait must still fail without real readiness.
+    assert settle(services, jwks_available=True)[1] == set(services)
+    predecessor = deepcopy(services)
+    predecessor['ui']['depends_on']['api']['condition'] = 'service_healthy'
+    assert settle(predecessor, jwks_available=True)[0] == {'api', 'redis', 'chroma'}
 
 
 def test_authority_lock_and_restart(tmp_path):

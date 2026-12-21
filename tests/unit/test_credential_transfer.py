@@ -16,6 +16,19 @@ from tests.credential_transfer_fixtures import approval  # noqa: E402
 pytest_plugins = ["tests.credential_transfer_fixtures"]
 
 
+def test_receiver_verification_precedes_final_network_directory_custody(receiver, private_fs):
+    base = private_fs / 'synthetic-etc-polymind'
+    base.mkdir(mode=0o710)
+    with receiver.directory(base, mode=0o710, group=receiver.APP_GID):
+        pass
+    # This is a preparatory transition only. The receiver deliberately refuses
+    # runtime custody; it must not be rerun after finalization/sealing.
+    base.chmod(0o700)
+    with pytest.raises(receiver.Rejected):
+        with receiver.directory(base, mode=0o710, group=receiver.APP_GID):
+            pytest.fail('receiver accepted the runtime-only mode')
+
+
 def test_original_sizes_and_renewed_descriptor(receiver, auth_payload):
     value = approval("streamlit", auth_payload, revision="original")
     with pytest.raises(receiver.Rejected):

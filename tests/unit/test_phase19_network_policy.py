@@ -59,6 +59,83 @@ def test_disabled_and_enabled_provider(policy):
     assert p.snapshot(p.validate(policy), {}, resolver, NOW)["provider"]
 
 
+def test_explicit_empty_udp_resolves_nothing_and_withdraws_stale_permissions(policy):
+    calls = []
+    previous = p.snapshot(policy, {}, resolver, NOW)
+    assert previous['host_udp']
+    policy['names']['host_udp'] = []
+
+    def observed(name, denied):
+        calls.append(name)
+        return resolver(name, denied)
+
+    provenance = {}
+    current = p.snapshot(p.validate(policy), {}, observed, NOW, provenance)
+    assert 'host-udp.fixture.test' not in calls
+    assert current['host_udp'] == [] and provenance['host_udp'] == []
+    assert current.deadlines['host_udp'] == NOW
+    assert current['host_https'] and current['api_identity'] and not current['provider']
+    update = p.replace_sets(current)
+    assert 'flush set inet polymind19 host_udp\n' in update
+    assert 'flush chain inet polymind19 host_udp_live\n' in update
+    assert 'flush chain inet polymind19 host_udp_reply\n' in update
+    assert 'add element inet polymind19 host_udp ' not in update
+    assert 'add rule inet polymind19 host_udp_' not in update
+    assert 'udp dport { 3478, 41641 }' in p.replace_sets(previous)
+    assert not p.snapshot(policy, {}, observed, p.utc(policy['window']['until']))['host_udp']
+
+
+@pytest.mark.parametrize('bad', [None, '', {}, False, ['*.fixture.test'],
+                                      ['x.fixture.test'] * 2,
+                                      [str(i) + '.fixture.test' for i in range(9)]])
+def test_empty_udp_is_not_missing_malformed_or_unbounded(policy, bad):
+    policy['names']['host_udp'] = bad
+    with pytest.raises((p.PolicyError, ValueError)):
+        p.validate(policy)
+
+
+def test_only_udp_may_be_empty_and_profile_inventory_remains_exact(policy):
+    policy['names']['host_udp'] = []
+    assert p.validate(policy) is policy
+    for profile in p.PROFILES - {'host_udp'}:
+        before = policy['names'][profile]
+        policy['names'][profile] = []
+        with pytest.raises(p.PolicyError):
+            p.validate(policy)
+        policy['names'][profile] = before
+    del policy['names']['host_udp']
+    with pytest.raises(p.PolicyError):
+        p.validate(policy)
+
+
+def test_empty_udp_watch_withdraws_before_other_dns_work(policy, monkeypatch):
+    import sys
+    policy['names']['host_udp'] = []
+    events = []
+    monkeypatch.setattr(p.os, 'geteuid', lambda: 0)
+    monkeypatch.setattr(p, 'private_json', lambda _: p.validate(policy))
+    monkeypatch.setattr(p, 'containment_phase', lambda: 'ready')
+    monkeypatch.setattr(p, 'inventory', lambda _: {})
+    monkeypatch.setattr(p, 'nft', lambda text: events.append(('nft', text)))
+    monkeypatch.setattr(p, 'record_provenance', lambda _: None)
+    original = p.snapshot
+
+    def snapshot(doc, bound, **kwargs):
+        events.append(('dns', None))
+        return original(doc, bound, resolver, NOW, **kwargs)
+
+    monkeypatch.setattr(p, 'snapshot', snapshot)
+    monkeypatch.setattr(p.time, 'sleep', lambda _: (_ for _ in ()).throw(KeyboardInterrupt()))
+    monkeypatch.setattr(sys, 'argv', ['policy', 'watch', '/synthetic/policy.json'])
+    with pytest.raises(KeyboardInterrupt):
+        p.main()
+    assert events[0][0] == 'nft' and events[1][0] == 'dns'
+    assert 'flush set inet polymind19 host_udp\n' in events[0][1]
+    assert 'flush chain inet polymind19 host_udp_live\n' in events[0][1]
+    assert all('add rule inet polymind19 host_udp_' not in text
+               for kind, text in events if kind == 'nft')
+
+
 @pytest.mark.parametrize("when", ["2026-12-05T13:59:59Z", "2026-12-05T15:00:00Z", "2027-01-01T00:00:00Z"])
 def test_outside_window_empty(policy, when):
     assert not any(p.snapshot(policy, {"api_binding": "x"}, resolver, p.utc(when)).values())
@@ -179,6 +256,16 @@ def test_untrusted_or_changed_topology_denied(policy, change):
         c["networks"][p.NETWORKS["api"]]["MacAddress"] = '"; accept'
     with pytest.raises(p.PolicyError):
         p.inventory(policy, run)
+
+
+def test_cold_start_inventory_still_requires_all_five_running_services(policy):
+    containers, _, run = topology(policy)
+    gateway = next(c for c in containers if c['labels']['com.docker.compose.service'] == 'gateway')
+    containers.remove(gateway)
+    with pytest.raises(p.PolicyError, match='inventory not complete'):
+        p.inventory(policy, run)
+    containers.append(gateway)
+    assert p.inventory(policy, run)['gateway']
 
 
 def test_readdressing_requires_new_verified_binding(policy):
