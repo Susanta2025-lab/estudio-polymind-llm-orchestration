@@ -486,6 +486,8 @@ def offline_callback(monkeypatch):
         def __init__(self,fault=None):self.fault=fault;self.stopped=False;self.restart=False;self.proofs=[]
         def __call__(self,args,**kwargs):
             calls.append(tuple(args))
+            if args==['/usr/bin/systemctl','show','docker.service','--property=ActiveState,SubState']:
+                return 'ActiveState=active\nSubState=running\n'
             if args[0]=='/usr/bin/python3':
                 if args[-1]=='reconcile':return 'active'
                 if args[-2] in {'check-stopped','check-inhibited'}:
@@ -515,6 +517,33 @@ def offline_callback(monkeypatch):
                 return 'fixture'
             return ''
     return p,calls,files,manifest,Run
+
+
+@pytest.mark.parametrize('evidence,reason', [
+    ('', 'Docker lifecycle unavailable'),
+    ('ActiveState=active\n', 'Docker lifecycle unavailable'),
+    ('ActiveState\nSubState=running\n', 'Docker lifecycle unavailable'),
+    ('ActiveState=active\nActiveState=active\n', 'Docker lifecycle unavailable'),
+    ('ActiveState=active\nSubState=running\nExtra=value\n', 'Docker lifecycle unavailable'),
+    ('ActiveState=activating\nSubState=start\n', 'Docker lifecycle unavailable'),
+    ('ActiveState=active\nSubState=dead\n', 'Docker lifecycle unavailable'),
+    ('ActiveState=inactive\nSubState=dead\n', 'pre-Docker inventory not established'),
+    ('ActiveState=failed\nSubState=failed\n', 'pre-Docker inventory not established'),
+])
+def test_offline_invalid_docker_lifecycle_retains_denial(offline_callback,evidence,reason):
+    p,calls,files,manifest,Run=offline_callback
+    run=Run();before=dict(files)
+    def operation(args,**kwargs):
+        if args==['/usr/bin/systemctl','show','docker.service','--property=ActiveState,SubState']:
+            calls.append(tuple(args))
+            return evidence
+        return run(args,**kwargs)
+    with pytest.raises(p.RollbackError,match=reason):
+        p.rollback(manifest,Path('/synthetic'),operation)
+    assert ('/usr/bin/systemctl','start',p.ENGAGE) in calls
+    assert not any(c[0] in {'restore','/usr/bin/docker'} or c[:3]==('/usr/sbin/nft','delete','table') for c in calls)
+    assert not any(c[-1]=='stopped' for c in calls)
+    assert files==before
 
 
 @pytest.mark.parametrize('fault',['inhibition','polymind.service','polymind-network.service','join','partial'])
