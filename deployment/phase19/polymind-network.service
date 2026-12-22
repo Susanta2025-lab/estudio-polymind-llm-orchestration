@@ -14,7 +14,8 @@ ExecCondition=/usr/bin/python3 -I /usr/local/lib/polymind/network_containment.py
 ExecStartPre=/usr/bin/python3 -I /usr/local/lib/polymind/network_policy.py bootstrap /etc/polymind/network-policy.json
 ExecStart=/usr/bin/python3 -I /usr/local/lib/polymind/network_policy.py watch /etc/polymind/network-policy.json
 ExecStopPost=/usr/bin/python3 -I /usr/local/lib/polymind/network_containment.py updater-stop-post
-Restart=on-failure
+# Preserve the first failed attempt; supervised recovery decides the next action.
+Restart=no
 RestartSec=2
 TimeoutStartSec=30
 TimeoutStopSec=15
@@ -29,7 +30,8 @@ CapabilityBoundingSet=CAP_NET_ADMIN
 StandardOutput=journal
 StandardError=journal
 LogRateLimitIntervalSec=30s
-LogRateLimitBurst=10
+# Finite bootstrap checkpoints plus its error/withdrawal must fit one burst.
+LogRateLimitBurst=32
 
 [Install]
 WantedBy=multi-user.target

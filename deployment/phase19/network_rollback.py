@@ -12,6 +12,7 @@ import re
 import stat
 import subprocess
 import time
+import types
 from pathlib import Path
 
 PROJECT = "polymind19"
@@ -78,7 +79,7 @@ def current(path):
     return sha(trusted(path)) if path.exists() else None
 
 
-def load(path):
+def load(path, *, recovery=None, helper=None):
     path = Path(path)
     data = json.loads(trusted(path, private=True))
     if data.get("version") != "phase19-rollback/2" or set(data["files"]) != TARGETS:
@@ -86,12 +87,16 @@ def load(path):
     if not re.fullmatch(r"[0-9a-f]{32}", data["containment_id"]):
         raise RollbackError("containment identity")
     for name, key in PERSISTENT_CONTROLS.items():
-        if sha(trusted(name)) != data[key]:
+        raw = (helper.retained_input(name, data[key]) if recovery is not None and name == CONTAINMENT
+               else trusted(name))
+        if sha(raw) != data[key]:
             raise RollbackError("persistent control identity")
     seal = json.loads(trusted('/var/lib/polymind-network-rollback/containment/seal.json', private=True))
     if seal['id'] != data['containment_id']:
         raise RollbackError('containment belongs to another deployment')
-    if sha(trusted(Path(__file__))) != data["callback_sha256"]:
+    callback = (helper.retained_input('/usr/local/lib/polymind/network_rollback.py', data['callback_sha256'])
+                if recovery is not None else trusted(Path(__file__)))
+    if sha(callback) != data["callback_sha256"]:
         raise RollbackError("callback identity")
     ids = data["container_ids"]
     if not isinstance(ids, list) or len(ids) > 32 or any(not re.fullmatch(r"[0-9a-f]{64}", n) for n in ids):
@@ -124,18 +129,29 @@ def load(path):
 
 
 class Runner:
-    def __init__(self):
+    def __init__(self, *, recovery=None, helper=None):
         self.deadline = time.monotonic() + 180
+        self.recovery, self.helper = recovery, helper
 
     def __call__(self, args, *, data=None, timeout=8, allow_failure=False):
         remaining = self.check()
+        if self.recovery is not None:
+            if args == ['/usr/bin/systemctl', 'start', ENGAGE]:
+                args = ['/usr/bin/python3', '-I', self.helper, '--recovery', 'engage']
+            elif args[:3] == ['/usr/bin/python3', '-I', CONTAINMENT]:
+                args = ['/usr/bin/python3', '-I', self.helper, '--recovery', *args[3:]]
         if args[0] == "/usr/bin/docker":
             args = [args[0], "--host=unix:///var/run/docker.sock",
                     "--config=/var/lib/polymind-network-rollback/docker-client", *args[1:]]
         result = subprocess.run(args, input=data, text=True, capture_output=True, check=False,
                                 timeout=min(timeout, remaining - 1))
         if len(result.stdout) > LIMIT or (result.returncode and not allow_failure):
-            raise RollbackError("local operation failed")
+            error = RollbackError("local operation failed")
+            error.returncode = result.returncode
+            child = re.search(r'\bstage=([a-z-]{1,48}) reason=([A-Z_]{1,64})\b', result.stderr[:1024])
+            if child:
+                error.child_stage, error.reason = child.groups()
+            raise error
         return result.stdout
 
     def check(self):
@@ -297,37 +313,60 @@ def rollback(manifest, directory, run):
     if not re.fullmatch(r'[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}', boot):
         raise RollbackError('boot identity')
     contexts = {}
+    recovery = getattr(run, 'recovery', None)
     for unit in (APP, UPDATER):
         target = '/etc/systemd/system/' + unit
         expected = manifest['files'][target]['installed_sha256']
-        if current(target) != expected:
+        actual = current(target)
+        if actual != expected and (recovery is None or actual != manifest['files'][target]['before_sha256']):
             raise RollbackError('restored unit requires supervised recovery; no prior transaction proof')
         contexts[unit] = {'id': manifest['containment_id'], 'boot': boot,
-                          'definition': expected, 'prior': False}
+                          'definition': actual, 'prior': False}
+        if recovery is not None:
+            contexts[unit]['recovery'] = recovery['_sha256']
     if isinstance(run, Runner):
         run.check()
     runtime_inhibition()
     if isinstance(run, Runner):
         run.check()
     run(["/usr/bin/systemctl", "mask", "--runtime", APP, UPDATER])
-    run(["/usr/bin/systemctl", "disable", APP, UPDATER])
+    installed = [unit for unit in (APP, UPDATER) if contexts[unit]['definition'] is not None]
+    if installed:
+        run(["/usr/bin/systemctl", "disable", *installed])
     run(["/usr/bin/systemctl", "daemon-reload"])
     verify_inhibition(run, contexts)
     run(["/usr/bin/systemctl", "stop", "--no-block", APP])
     # A missing local daemon cannot establish stop state, especially with live
     # restore. Leave its guard dependency intact and fail closed in that case.
-    run(["/usr/bin/docker", "info", "--format", "{{.ServerVersion}}"])
-    all_ids = ids(run(["/usr/bin/docker", "ps", "-aq", "--no-trunc"]))
-    selected = project_ids(run) | (set(manifest["container_ids"]) & all_ids)
+    docker = run(['/usr/bin/systemctl', 'show', 'docker.service', '--property=ActiveState,SubState']).strip()
+    rows = [line.split('=', 1) for line in docker.splitlines()]
+    if len(rows) != 2 or any(len(row) != 2 for row in rows) or set(row[0] for row in rows) != {'ActiveState', 'SubState'}:
+        raise RollbackError('Docker lifecycle unavailable')
+    docker = dict(rows)
+    lifecycle = (docker['ActiveState'], docker['SubState'])
+    early = lifecycle in {('inactive', 'dead'), ('failed', 'failed')}
+    if early:
+        if manifest['container_ids'] or (recovery is not None and recovery['mode'] != 'pre-docker'):
+            raise RollbackError('pre-Docker inventory not established')
+        if run(['/usr/bin/python3', '-I', CONTAINMENT, '--context-stdin', 'check-pre-docker'],
+               data=json.dumps(contexts[APP]), timeout=15).strip() != 'pre-docker':
+            raise RollbackError('pre-Docker proof unavailable')
+        selected = set()
+    else:
+        if lifecycle != ('active', 'running') or (recovery is not None and recovery['mode'] != 'docker'):
+            raise RollbackError('Docker lifecycle unavailable')
+        run(["/usr/bin/docker", "info", "--format", "{{.ServerVersion}}"])
+        all_ids = ids(run(["/usr/bin/docker", "ps", "-aq", "--no-trunc"]))
+        selected = project_ids(run) | (set(manifest["container_ids"]) & all_ids)
     for cid in selected:
         inspect(run, cid)
     if selected:
         run(["/usr/bin/docker", "update", "--restart=no", *sorted(selected)])
         run(["/usr/bin/docker", "stop", "--time=90", *sorted(selected)], timeout=95)
-    remaining = project_ids(run)
+    remaining = set() if early else project_ids(run)
     if not remaining <= selected:
         raise RollbackError("workload recreation during rollback")
-    all_ids = ids(run(["/usr/bin/docker", "ps", "-aq", "--no-trunc"]))
+    all_ids = set() if early else ids(run(["/usr/bin/docker", "ps", "-aq", "--no-trunc"]))
     for cid in (selected | remaining) & all_ids:
         state = inspect(run, cid)
         if state["running"] or state["restarting"] or state["pid"] != 0 or state["restart_policy"] != "no":
@@ -358,9 +397,13 @@ def rollback(manifest, directory, run):
     verify_inhibition(run, contexts)
     # Recheck after restoration; the independent guard remains even if another
     # workload appeared after the earlier inventory/stop proof.
-    if project_ids(run) - selected:
+    if early:
+        if run(['/usr/bin/python3', '-I', CONTAINMENT, '--context-stdin', 'check-pre-docker'],
+               data=json.dumps(contexts[APP]), timeout=15).strip() != 'pre-docker':
+            raise RollbackError('pre-Docker stop proof changed')
+    elif project_ids(run) - selected:
         raise RollbackError("workload recreation before completion")
-    for cid in project_ids(run):
+    for cid in (() if early else project_ids(run)):
         state = inspect(run, cid)
         if state["running"] or state["restarting"] or state["pid"] or state["restart_policy"] != "no":
             raise RollbackError("stop proof invalidated")
@@ -369,13 +412,14 @@ def rollback(manifest, directory, run):
     if table(run) is not None:
         run(["/usr/sbin/nft", "delete", "table", "inet", TABLE])
     run(["/usr/bin/python3", "-I", CONTAINMENT, "stopped"])
+    return 'pre-docker' if early else 'docker'
 
 
-def execute(path, run=None):
-    manifest = load(path)  # No mutation before custody, identity and snapshots pass.
+def execute(path, run=None, *, recovery=None, helper=None):
+    manifest = load(path, recovery=recovery, helper=helper) if recovery else load(path)
     runner = run or Runner()
     try:
-        rollback(manifest, Path(path).parent, runner)
+        return rollback(manifest, Path(path).parent, runner)
     except (RollbackError, OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError):
         try:
             # Do not cascade through Docker's dependency while application
@@ -391,15 +435,69 @@ def execute(path, run=None):
         raise RollbackError("safe rollback not established") from None
 
 
+def recover(approval_path):
+    """Supervised candidate pair; original canonical controls/seal stay retained."""
+    if str(approval_path) != '/etc/polymind/recovery-approval.json':
+        raise RollbackError('fixed recovery approval required')
+    approval_raw = trusted(approval_path, private=True)
+    approved = json.loads(approval_raw)
+    candidate = Path(__file__).with_name('network_containment.py')
+    raw = trusted(candidate)
+    if sha(raw) != approved.get('helper_sha256') or sha(trusted(Path(__file__))) != approved.get('callback_sha256'):
+        raise RollbackError('unapproved recovery candidate')
+    helper = types.ModuleType('reviewed_recovery_helper')
+    helper.__file__ = str(candidate)
+    exec(compile(raw, str(candidate), 'exec', dont_inherit=True), helper.__dict__)
+    binding = helper.recovery_binding()
+    path, _ = helper.recovery_manifest(binding)
+    runner = Runner(recovery=binding, helper=str(candidate))
+    mode = execute(path, runner, recovery=binding, helper=helper)
+    if helper.recovery_binding() != binding:
+        raise RollbackError('recovery approval changed')
+    receipt = {'version': 'phase19-recovered/1', 'id': binding['id'], 'boot_id': binding['boot_id'],
+               'approval_sha256': binding['_sha256'], 'manifest_sha256': binding['manifest_sha256'],
+               'seal_sha256': binding['seal_sha256'], 'mode': mode}
+    target = helper.DIRECTORY.parent/'recovered.json'
+    raw = (json.dumps(receipt, sort_keys=True) + '\n').encode()
+    if target.exists():
+        if trusted(target, private=True) != raw:
+            raise RollbackError('recovery receipt conflict')
+    else:
+        fd = os.open(target, os.O_CREAT | os.O_EXCL | os.O_WRONLY | os.O_NOFOLLOW, 0o600)
+        with os.fdopen(fd, 'wb') as stream:
+            stream.write(raw); stream.flush(); os.fsync(stream.fileno())
+        fd = os.open(target.parent, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+        try:
+            os.fsync(fd)
+        finally:
+            os.close(fd)
+    return mode
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=("check", "run"))
+    parser.add_argument("action", choices=("check", "run", "recover"))
     parser.add_argument("manifest", type=Path)
     args = parser.parse_args()
     if os.geteuid() != 0:
         raise SystemExit("rollback: root custody required")
     try:
-        if args.action == "check":
+        if args.action == 'recover':
+            # Same fixed lock as the ordinary callback. Never race catch-up.
+            LOCK.parent.mkdir(mode=0o700, exist_ok=True)
+            info = LOCK.parent.lstat()
+            if (not stat.S_ISDIR(info.st_mode) or info.st_uid != 0 or info.st_gid != 0
+                    or stat.S_IMODE(info.st_mode) != 0o700):
+                raise RollbackError('recovery lock custody')
+            fd = os.open(LOCK, os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
+            with os.fdopen(fd, 'a') as stream:
+                info = os.fstat(stream.fileno())
+                if info.st_uid != 0 or info.st_gid != 0 or info.st_nlink != 1 or stat.S_IMODE(info.st_mode) != 0o600:
+                    raise RollbackError('recovery lock custody')
+                fcntl.flock(stream, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                mode = recover(args.manifest)
+            print('rollback: recovered; mode=' + mode + '; admission remains closed')
+        elif args.action == "check":
             load(args.manifest)
             print("rollback: local snapshot check passed")
         else:
@@ -415,8 +513,12 @@ def main():
                 fcntl.flock(stream, fcntl.LOCK_EX | fcntl.LOCK_NB)
                 execute(args.manifest)
             print("rollback: complete; application stopped; independent containment retained")
-    except (RollbackError, OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError):
-        raise SystemExit("rollback: denied; retain enforcement and use independent recovery") from None
+    except (RollbackError, OSError, ValueError, KeyError, TypeError, SyntaxError, IndexError, subprocess.SubprocessError) as error:
+        child = getattr(error, 'child_stage', 'request')
+        reason = getattr(error, 'reason', 'RECOVERY_REFUSED')
+        fields = f'action={args.action} stage={child} reason={reason} type={type(error).__name__}'
+        fields += ''.join(f' {k}={getattr(error, k)}' for k in ('errno', 'returncode') if type(getattr(error, k, None)) is int)
+        raise SystemExit('rollback: denied; ' + fields + '; retain enforcement and use independent recovery') from None
 
 
 if __name__ == "__main__":

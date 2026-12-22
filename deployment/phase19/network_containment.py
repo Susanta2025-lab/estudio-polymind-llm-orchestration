@@ -18,6 +18,7 @@ import sys
 import time
 from contextlib import contextmanager
 from pathlib import Path
+from datetime import datetime, timezone
 
 DIRECTORY = Path('/var/lib/polymind-network-rollback/containment')
 TABLE = 'polymind19_rollback'
@@ -46,12 +47,20 @@ BOOTSTRAP = Path('/run/polymind-network/bootstrap.json')
 POLICY = Path('/etc/polymind/network-policy.json')
 POLICY_PROGRAM = Path('/usr/local/lib/polymind/network_policy.py')
 # Reviewed generator identity, transitively bound by this helper's existing seal.
-POLICY_PROGRAM_SHA256 = '4f3a470b3394cfc34e3f5c858e1906134da62aa0fa93bd771b55870f7bc3c828'
+POLICY_PROGRAM_SHA256 = '464e6faef180d845fe4f2b7636e8d6107c28b08f7878fb1817ea13ae9fda37bf'
 POLICY_TABLE = 'polymind19'
 PROPERTIES = ('Id', 'LoadState', 'ActiveState', 'SubState', 'Job', 'MainPID',
               'ControlPID', 'TasksCurrent', 'ControlGroup', 'Slice', 'InvocationID',
               'FragmentPath', 'DropInPaths', 'Restart', 'NeedDaemonReload', 'SuccessExitStatus')
+SOCKET_PROPERTIES = tuple(k for k in PROPERTIES if k not in {'MainPID', 'Restart', 'SuccessExitStatus'})
 CGROUP_ROOT = '/sys/fs/cgroup'
+RECOVERY_APPROVAL = Path('/etc/polymind/recovery-approval.json')
+READMISSION_APPROVAL = Path('/etc/polymind/readmission-approval.json')
+STAGE = 'request'
+PROC = Path('/proc')
+DOCKER_CONTAINERS = Path('/var/lib/docker/containers')
+DOCKER_CONFIG = Path('/etc/docker/daemon.json')
+TASK_ROOTS = (Path('/run/containerd/io.containerd.runtime.v2.task'), Path('/run/docker/runtime-runc'))
 
 
 class ContainmentError(ValueError):
@@ -88,9 +97,11 @@ class Operations:
 
 def command(args, *, data=None, timeout=8):
     result = subprocess.run(args, input=data, text=True, capture_output=True,
-                            check=False, timeout=timeout)
+                            check=False, timeout=timeout, env={**os.environ, 'TZ': 'UTC', 'LC_ALL': 'C'})
     if result.returncode or len(result.stdout) > 1024 * 1024:
-        raise ContainmentError('local operation failed')
+        error = ContainmentError('local operation failed')
+        error.returncode = result.returncode
+        raise error
     return result.stdout
 
 
@@ -185,7 +196,7 @@ def write(name, value, *, exclusive=False):
             temporary.unlink(missing_ok=True)
 
 
-def read_state():
+def read_state(*, recovery=None):
     if {p.name for p in DIRECTORY.iterdir()} != {'lock', 'seal.json', 'state.json'}:
         raise ContainmentError('partial or unexpected persistent state')
     seal = decode(trusted(DIRECTORY/'seal.json'))
@@ -199,13 +210,18 @@ def read_state():
         raise ContainmentError('seal boot identity')
     if not all(re.fullmatch(r'[0-9a-f]{64}', seal[k]) for k in ('program_sha256', 'docker_gate_sha256', 'application_gate_sha256')):
         raise ContainmentError('control identity')
-    if (seal['program_sha256'] != digest(trusted(Path(__file__), 0o644))
+    program = trusted(Path(__file__), 0o644)
+    if recovery is not None:
+        if recovery_binding() != recovery:
+            raise ContainmentError('RECOVERY_CHANGED')
+        program = retained_input(PROGRAM, seal['program_sha256'])
+    if (seal['program_sha256'] != digest(program)
             or seal['docker_gate_sha256'] != digest(trusted(DOCKER_GATE, 0o644))
             or seal['application_gate_sha256'] != digest(trusted(APP_GATE, 0o644))):
         raise ContainmentError('installed control mismatch')
     if set(state) != {'version', 'id', 'phase'} or state['version'] != 'phase19-containment-state/1':
         raise ContainmentError('state schema')
-    if state['id'] != seal['id'] or state['phase'] not in {'ready', 'active', 'stopped', 'retired'}:
+    if state['id'] != seal['id'] or state['phase'] not in {'ready', 'active', 'stopped', 'retired', 'handoff'}:
         raise ContainmentError('state identity/phase')
     return seal, state
 
@@ -286,14 +302,15 @@ def prepare(manifest, run=command):
         write('state.json', {'version': 'phase19-containment-state/1', 'id': seal['id'], 'phase': 'ready'}, exclusive=True)
 
 
-def reconcile(run=command, *, engage=False):
+def reconcile(run=command, *, engage=False, recovery=None):
     run = Operations(run)
     try:
         with locked():
-            seal, state = read_state()
+            seal, state = read_state() if recovery is None else read_state(recovery=recovery)
             # Ready is a provisioned, same-boot state, never inferred from absence.
             # Any reboot requires supervised recovery, even before first rollback.
-            if (engage or seal['boot_id'] != boot_id() or guard_exists(run)) and state['phase'] == 'ready':
+            if ((engage or seal['boot_id'] != boot_id() or guard_exists(run)) and state['phase'] == 'ready'
+                    or engage and state['phase'] == 'handoff'):
                 state = change(state, 'active')
             if state['phase'] != 'ready':
                 ensure_guard(run)
@@ -313,10 +330,10 @@ def reconcile(run=command, *, engage=False):
         raise ContainmentError('state unavailable; admission denied') from None
 
 
-def stopped(run=command):
+def stopped(run=command, *, recovery=None):
     run = Operations(run)
     with locked():
-        _, state = read_state()
+        _, state = read_state() if recovery is None else read_state(recovery=recovery)
         if state['phase'] not in {'active', 'stopped'}:
             raise ContainmentError('no active rollback')
         ensure_guard(run)
@@ -329,7 +346,11 @@ def admission_condition(run=command):
     with locked():
         run.check()
         seal, state = read_state()
-        if seal['boot_id'] != boot_id() or state['phase'] != 'ready' or guard_exists(run):
+        pending = state['phase'] == 'handoff'
+        if pending:
+            readmission_binding()
+        if (seal['boot_id'] != boot_id() or state['phase'] not in {'ready', 'handoff'}
+                or guard_exists(run) != pending):
             raise ContainmentError('ADMISSION_UNAVAILABLE')
         run.check()
 
@@ -386,12 +407,18 @@ def baseline_identity(run, doc, semantics):
 
 def bootstrap_admission(action, run=command, *, context=None):
     """Bind applied inputs to a validated expected/current kernel baseline."""
+    global STAGE
+    STAGE = 'bootstrap-' + action
     run = Operations(run)
     with locked():
         run.check()
         seal, state = read_state()
         boot = boot_id()
-        if seal['boot_id'] != boot or state['phase'] != 'ready' or guard_exists(run):
+        pending = state['phase'] == 'handoff'
+        if pending:
+            readmission_binding()
+        if (seal['boot_id'] != boot or state['phase'] not in {'ready', 'handoff'}
+                or guard_exists(run) != pending):
             raise ContainmentError('ADMISSION_UNAVAILABLE')
         info = BOOTSTRAP.parent.lstat()
         if (not stat.S_ISDIR(info.st_mode) or not root_owned(info)
@@ -426,14 +453,17 @@ def bootstrap_admission(action, run=command, *, context=None):
                     or context['version'] != 'phase19-bootstrap/2'
                     or context['id'] != seal['id'] or context['boot'] != boot):
                 raise ContainmentError('STALE_OR_INCOMPATIBLE_BOOTSTRAP')
+        STAGE = 'bootstrap-inputs'
         policy, program, doc, semantics = bootstrap_inputs()
         if context['policy'] != digest(policy[0]) or context['program'] != digest(program[0]):
             raise ContainmentError('APPLIED_INPUTS_DO_NOT_MATCH_CURRENT')
+        STAGE = 'kernel-correspondence'
         expected = dict(version='phase19-bootstrap/2', id=seal['id'], boot=boot,
                         policy=digest(policy[0]), program=digest(program[0]),
                         baseline=baseline_identity(run, doc, semantics))
         if action == 'check' and context != expected:
             raise ContainmentError('STALE_OR_INCOMPATIBLE_BOOTSTRAP')
+        STAGE = 'bootstrap-input-continuity'
         if (pinned_input(POLICY, 0o600, 32768) != policy
                 or pinned_input(POLICY_PROGRAM, 0o644, 65536) != program):
             raise ContainmentError('BOOTSTRAP_INPUT_CONTINUITY_CHANGED')
@@ -441,6 +471,7 @@ def bootstrap_admission(action, run=command, *, context=None):
             raise ContainmentError('CONTAINMENT_CONTEXT_CHANGED')
         run.check()
         if action == 'record':
+            STAGE = 'bootstrap-record-publication'
             # Only positively validated semantics can be published. Any failed
             # publication/budget check removes this attempt's partial record.
             fd = os.open(BOOTSTRAP, os.O_CREAT | os.O_EXCL | os.O_WRONLY | os.O_NOFOLLOW, 0o600)
@@ -457,8 +488,9 @@ def bootstrap_admission(action, run=command, *, context=None):
 
 
 def properties(unit, run):
+    fields = SOCKET_PROPERTIES if unit == 'docker.socket' else PROPERTIES
     raw = run(['/usr/bin/systemctl', 'show', unit, '--all',
-               '--property=' + ','.join(PROPERTIES)])
+               '--property=' + ','.join(fields)])
     if len(raw) > 16384:
         raise ContainmentError('UNSUPPORTED_PROPERTIES')
     result = {}
@@ -466,10 +498,10 @@ def properties(unit, run):
         if '=' not in line:
             raise ContainmentError('MALFORMED_PROPERTIES')
         key, value = line.split('=', 1)
-        if key in result or key not in PROPERTIES:
+        if key in result or key not in fields:
             raise ContainmentError('DUPLICATE_OR_UNKNOWN_PROPERTY')
         result[key] = value
-    if set(result) != set(PROPERTIES):
+    if set(result) != set(fields):
         raise ContainmentError('MISSING_PROPERTIES')
     if result['Id'] != unit:
         raise ContainmentError('UNVERIFIED_SERVICE_IDENTITY')
@@ -482,20 +514,25 @@ def properties(unit, run):
 def proof_context(context, run):
     with locked():
         run.check()
-        seal, state = read_state()
+        recovery = recovery_binding() if context is not None and 'recovery' in context else None
+        seal, state = read_state() if recovery is None else read_state(recovery=recovery)
         boot = boot_id()
-        if (seal['boot_id'] != boot or state['phase'] not in {'active', 'stopped'}
+        if ((seal['boot_id'] != boot and recovery is None) or state['phase'] not in {'active', 'stopped'}
                 or not guard_exists(run)):
             raise ContainmentError('CONTAINMENT_NOT_ESTABLISHED')
         if context is not None:
-            if (set(context) != {'id', 'boot', 'definition', 'prior'}
+            expected_keys = {'id', 'boot', 'definition', 'prior'} | ({'recovery'} if recovery else set())
+            if (set(context) != expected_keys
                     or context['id'] != seal['id'] or context['boot'] != boot
                     or type(context['prior']) is not bool
                     or (context['definition'] is not None and not re.fullmatch(
                         r'[0-9a-f]{64}', context['definition']))):
                 raise ContainmentError('UNBOUND_RESTORATION_CONTEXT')
+            if recovery is not None and context['recovery'] != recovery['_sha256']:
+                raise ContainmentError('RECOVERY_CHANGED')
         yield
-        if boot_id() != boot or read_state() != (seal, state):
+        observed = read_state() if recovery is None else read_state(recovery=recovery)
+        if boot_id() != boot or observed != (seal, state):
             raise ContainmentError('CONTAINMENT_CONTEXT_CHANGED')
         run.check()
 
@@ -509,7 +546,8 @@ def effective_inhibition(unit, data, context=None):
     """
     masked = data.get('LoadState') == 'masked'
     # Authority precedes compatibility for masked units, including compound faults.
-    if masked and (context is None or context['definition'] is not None or not context['prior']):
+    if masked and (context is None or context['definition'] is not None
+                   or (not context['prior'] and 'recovery' not in context)):
         raise ContainmentError('UNBOUND_MASKED_UNIT')
     if data['NeedDaemonReload'] not in ({'no', 'yes'} if masked else {'no'}):
         raise ContainmentError('CONFIGURATION_NOT_LOADED')
@@ -578,6 +616,9 @@ def check_inhibited(unit, run, *, context=None):
             last = properties(unit, run)
             if data != last or effective_inhibition(unit, last, context) != identity:
                 raise ContainmentError('LIFECYCLE_OR_IDENTITY_CHANGED')
+            if context is not None and 'recovery' in context:
+                with CgroupProof(unit, run) as group:
+                    group.revalidate()
         run.check()
 
 
@@ -588,7 +629,7 @@ def terminal(unit, data):
     # Every numeric job ID (including stop jobs) is refused until the join ends.
     if data['Job'] != '':
         raise ContainmentError('PENDING_LIFECYCLE')
-    if data['MainPID'] != '0' or data['ControlPID'] != '0':
+    if (unit != 'docker.socket' and data['MainPID'] != '0') or data['ControlPID'] != '0':
         raise ContainmentError('RESIDUAL_TASKS')
     tasks = data['TasksCurrent']
     if tasks not in {'0', '[not set]'}:
@@ -859,20 +900,370 @@ def retire(run=command):
     raise ContainmentError('UNSUPPORTED_RETIREMENT_PROOF')
 
 
+def approval(path, version, fields):
+    raw, _ = pinned_input(path, 0o600, 16384)
+    value = decode(raw)
+    if not isinstance(value, dict) or set(value) != fields or value['version'] != version:
+        raise ContainmentError('APPROVAL_SCHEMA')
+    for key in fields:
+        if key.endswith('_sha256') and (not isinstance(value[key], str) or not re.fullmatch(r'[0-9a-f]{64}', value[key])):
+            raise ContainmentError('APPROVAL_IDENTITY')
+    if not re.fullmatch(r'[A-Za-z0-9_-]{1,128}', value['approval_reference']):
+        raise ContainmentError('APPROVAL_REFERENCE')
+    bounds = []
+    for key in ('valid_from', 'valid_until'):
+        if not isinstance(value[key], str) or not re.fullmatch(r'\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ', value[key]):
+            raise ContainmentError('APPROVAL_WINDOW')
+        bounds.append(datetime.fromisoformat(value[key].replace('Z', '+00:00')).timestamp())
+    if not bounds[0] <= time.time() < bounds[1] or bounds[1] - bounds[0] > 9000 or value['boot_id'] != boot_id():
+        raise ContainmentError('APPROVAL_WINDOW_OR_BOOT')
+    return dict(value, _sha256=digest(raw))
+
+
+def retained_input(original, expected):
+    """Accept only the original fixed path or its protected retained copy."""
+    for path, mode in ((Path(original), 0o644), (DIRECTORY.parent/'retained'/Path(original).name, 0o600)):
+        try:
+            raw, _ = pinned_input(path, mode, 65536)
+        except FileNotFoundError:
+            continue
+        if digest(raw) == expected:
+            return raw
+    raise ContainmentError('RETAINED_CONTROL_IDENTITY')
+
+
+def recovery_manifest(binding):
+    for path in (DIRECTORY.parent/'manifest.json', DIRECTORY.parent/'retained'/'manifest.json'):
+        try:
+            raw, _ = pinned_input(path, 0o600, 65536)
+        except FileNotFoundError:
+            continue
+        if digest(raw) == binding['manifest_sha256']:
+            return path, decode(raw)
+    raise ContainmentError('RECOVERY_MANIFEST_IDENTITY')
+
+
+def recovery_binding():
+    fields = {'version', 'id', 'boot_id', 'seal_sha256', 'manifest_sha256', 'helper_sha256',
+              'callback_sha256', 'valid_from', 'valid_until', 'approval_reference', 'mode'}
+    value = approval(RECOVERY_APPROVAL, 'phase19-recovery/1', fields)
+    raw = trusted(DIRECTORY/'seal.json')
+    seal = decode(raw)
+    _, manifest = recovery_manifest(value)
+    if (digest(raw) != value['seal_sha256'] or seal['id'] != value['id']
+            or manifest['containment_id'] != value['id'] or value['mode'] not in {'pre-docker', 'docker'}
+            or manifest['containment_sha256'] != seal['program_sha256']
+            or manifest['docker_gate_sha256'] != seal['docker_gate_sha256']
+            or manifest['application_gate_sha256'] != seal['application_gate_sha256']):
+        raise ContainmentError('RECOVERY_DEPLOYMENT_IDENTITY')
+    if (digest(pinned_input(Path(__file__), 0o644, 65536)[0]) != value['helper_sha256']
+            or digest(pinned_input(Path(__file__).with_name('network_rollback.py'), 0o644, 65536)[0]) != value['callback_sha256']):
+        raise ContainmentError('RECOVERY_SUCCESSOR_IDENTITY')
+    retained_input(PROGRAM, seal['program_sha256'])
+    retained_input('/usr/local/lib/polymind/network_rollback.py', manifest['callback_sha256'])
+    return value
+
+
+def pre_docker(context, run=command):
+    """Positive pre-Docker proof with socket-specific metadata; no daemon RPC."""
+    run = run if isinstance(run, Operations) else Operations(run)
+    with proof_context(context, run):
+        vendor = trusted('/usr/lib/systemd/system/docker.service', 0o644).decode('utf-8')
+        starts = [line for line in vendor.splitlines() if line.startswith('ExecStart=')]
+        if starts != ['ExecStart=/usr/bin/dockerd -H fd:// --containerd=/run/containerd/containerd.sock']:
+            raise ContainmentError('PRE_DOCKER_UNSUPPORTED_UNIT')
+        try:
+            mode = stat.S_IMODE(DOCKER_CONFIG.lstat().st_mode)
+            if mode not in {0o600, 0o644}:
+                raise ContainmentError('PRE_DOCKER_CONFIG_CUSTODY')
+            config = decode(trusted(DOCKER_CONFIG, mode))
+        except FileNotFoundError:
+            config = {}
+        if any(key in config for key in ('data-root', 'exec-root', 'containerd', 'pidfile')):
+            raise ContainmentError('PRE_DOCKER_CUSTOM_ROOTS')
+        units = ('docker.service', 'docker.socket', 'containerd.service')
+        observations = {}
+        from contextlib import ExitStack
+        with ExitStack() as stack:
+            groups = []
+            for unit in units:
+                data = properties(unit, run)
+                terminal(unit, data)
+                allowed = {str(DOCKER_GATE), str(SYSTEM/'docker.service.d/polymind-network.conf')} if unit == 'docker.service' else set()
+                if set(data['DropInPaths'].split()) - allowed:
+                    raise ContainmentError('PRE_DOCKER_UNREVIEWED_DROPINS')
+                if unit != 'containerd.service':
+                    if data['LoadState'] != 'masked':
+                        raise ContainmentError('PRE_DOCKER_NOT_MASKED')
+                    mask = Path(data['FragmentPath'])
+                    if str(mask) not in {'/dev/null', str(RUNTIME/unit), str(SYSTEM/unit)}:
+                        raise ContainmentError('PRE_DOCKER_MASK_IDENTITY')
+                    candidates = (RUNTIME/unit, SYSTEM/unit)
+                    if not any(p.is_symlink() and p.readlink() == Path('/dev/null')
+                               and root_owned(p.lstat()) for p in candidates):
+                        raise ContainmentError('PRE_DOCKER_MASK_IDENTITY')
+                observations[unit] = data
+                groups.append(stack.enter_context(CgroupProof(unit, run)))
+            containers = DOCKER_CONTAINERS
+            for parent in containers.parents:
+                info = parent.lstat()
+                if not stat.S_ISDIR(info.st_mode) or not root_owned(info) or info.st_mode & 0o022:
+                    raise ContainmentError('PRE_DOCKER_STORAGE_CUSTODY')
+            info = containers.lstat()
+            if not stat.S_ISDIR(info.st_mode) or not root_owned(info) or info.st_mode & 0o022 or list(containers.iterdir()):
+                raise ContainmentError('PRE_DOCKER_CONTAINER_STATE')
+            for root in TASK_ROOTS:
+                for parent in root.parents:
+                    try:
+                        info = parent.lstat()
+                    except FileNotFoundError:
+                        continue
+                    if not stat.S_ISDIR(info.st_mode) or not root_owned(info) or info.st_mode & 0o022:
+                        raise ContainmentError('PRE_DOCKER_RUNTIME_STATE')
+                # Only absent runtime paths or empty, protected namespace dirs.
+                pending = [root]
+                visited = 0
+                while pending:
+                    path = pending.pop()
+                    visited += 1
+                    if visited > 64:
+                        raise ContainmentError('PRE_DOCKER_RUNTIME_STATE')
+                    try:
+                        info = path.lstat()
+                    except FileNotFoundError:
+                        continue
+                    if not stat.S_ISDIR(info.st_mode) or not root_owned(info) or info.st_mode & 0o022:
+                        raise ContainmentError('PRE_DOCKER_RUNTIME_STATE')
+                    pending.extend(path.iterdir())
+            processes = no_container_processes(run)
+            if processes != no_container_processes(run):
+                raise ContainmentError('PRE_DOCKER_PROCESS_CHURN')
+            for group in groups:
+                group.revalidate()
+            if any(properties(unit, run) != first for unit, first in observations.items()) or list(containers.iterdir()):
+                raise ContainmentError('PRE_DOCKER_STATE_CHANGED')
+            run.check()
+    return 'pre-docker'
+
+
+def no_container_processes(run):
+    initial_namespaces()  # No ptrace-gated /proc/1/ns or cross-task namespace read.
+    result = {}
+    for base in PROC.iterdir():
+        if not base.name.isdigit():
+            continue
+        run.check()
+        name = bounded_read(base/'comm').strip()
+        fields = bounded_read(base/'stat').rsplit(')', 1)[1].split()
+        start = fields[19]
+        if (not start.isdigit() or re.match(r'^(dockerd|containerd|docker-proxy|runc|crun|conmon|kubelet)', name)
+                or pairs(line.split(':', 1) for line in bounded_read(base/'status').splitlines()).get('NSpid', '').split() != [base.name]
+                or re.search(r'docker|containerd|kubepods', bounded_read(base/'cgroup'))):
+            raise ContainmentError('PRE_DOCKER_SURVIVING_WORKLOAD')
+        result[base.name] = start
+    if not result or '1' not in result:
+        raise ContainmentError('PRE_DOCKER_PROCESS_EVIDENCE')
+    return result
+
+
+def readmission_binding():
+    fields = {'version', 'old_id', 'new_id', 'boot_id', 'recovery_sha256', 'manifest_sha256',
+              'policy_sha256', 'timer_sha256', 'previous_timer_sha256', 'rollback_at',
+              'valid_from', 'valid_until', 'approval_reference'}
+    value = approval(READMISSION_APPROVAL, 'phase19-readmission/1', fields)
+    if (any(not isinstance(value[k], str) or not re.fullmatch(r'[0-9a-f]{32}', value[k]) for k in ('old_id', 'new_id'))
+            or value['old_id'] == value['new_id']):
+        raise ContainmentError('READMISSION_IDENTITY')
+    base = DIRECTORY.parent
+    archive = base/('history-' + value['old_id'])
+    receipt_path = archive/'recovered.json' if archive.exists() else base/'recovered.json'
+    receipt = decode(pinned_input(receipt_path, 0o600, 16384)[0])
+    if (receipt.get('version') != 'phase19-recovered/1' or receipt.get('id') != value['old_id']
+            or receipt.get('boot_id') != boot_id() or receipt.get('approval_sha256') != value['recovery_sha256']
+            or receipt.get('mode') != 'pre-docker'):
+        raise ContainmentError('READMISSION_RECOVERY_PROOF')
+    old_seal = archive/'seal.json' if archive.exists() else DIRECTORY/'seal.json'
+    if digest(trusted(old_seal)) != receipt['seal_sha256']:
+        raise ContainmentError('READMISSION_HISTORY_CHANGED')
+    manifest_raw = pinned_input(base/'manifest.json', 0o600, 65536)[0]
+    manifest = decode(manifest_raw)
+    if (digest(manifest_raw) != value['manifest_sha256'] or manifest.get('version') != 'phase19-rollback/2'
+            or manifest.get('containment_id') != value['new_id'] or manifest.get('container_ids') != []
+            or manifest['containment_sha256'] != digest(trusted(Path(__file__), 0o644))
+            or manifest['docker_gate_sha256'] != digest(trusted(DOCKER_GATE, 0o644))
+            or manifest['application_gate_sha256'] != digest(trusted(APP_GATE, 0o644))
+            or manifest['callback_sha256'] != digest(trusted(Path(__file__).with_name('network_rollback.py'), 0o644))):
+        raise ContainmentError('READMISSION_MANIFEST_CHANGED')
+    policy, _, doc, _ = bootstrap_inputs()
+    if (digest(policy[0]) != value['policy_sha256'] or doc['window']['provider_enabled']
+            or doc['window']['independent_execution_reference'] is not None or doc['names']['host_udp'] != []
+            or doc['window']['from'] != value['valid_from'] or doc['window']['until'] != value['valid_until']):
+        raise ContainmentError('READMISSION_POLICY_CHANGED')
+    # The old override is evidence, not the timer for the new deployment.
+    if digest(trusted(base/'retained'/'absolute.conf')) != value['previous_timer_sha256']:
+        raise ContainmentError('READMISSION_OLD_TIMER_CHANGED')
+    override = Path('/etc/systemd/system/polymind-network-rollback.timer.d/absolute.conf')
+    if digest(trusted(override)) != value['timer_sha256']:
+        raise ContainmentError('READMISSION_TIMER_CHANGED')
+    return value, manifest
+
+
+def prepare_successor(run=command):
+    """Explicit fresh identity; archive, never edit/reset the recovered seal.
+
+    This narrow handoff is for positively proven pre-Docker installations only.
+    A stopped deployment with retained container records requires a separate plan.
+    """
+    run = Operations(run)
+    with locked():
+        binding, manifest = readmission_binding()
+        recovery = recovery_binding()
+        seal, state = read_state(recovery=recovery)
+        if state['phase'] != 'stopped' or seal['id'] != binding['old_id'] or not guard_exists(run):
+            raise ContainmentError('READMISSION_NOT_RECOVERED')
+        contexts = {}
+        for unit in (APP, UPDATER):
+            target = str(SYSTEM/unit)
+            expected = manifest['files'][target]['installed_sha256']
+            if digest(trusted(target, 0o644)) != expected:
+                raise ContainmentError('READMISSION_INSTALLED_IDENTITY')
+            contexts[unit] = dict(id=seal['id'], boot=boot_id(), definition=expected,
+                                  prior=False, recovery=recovery['_sha256'])
+        # proof_context also takes the state lock; release it only for these
+        # complete proofs, then reacquire/revalidate before any handoff mutation.
+    for unit, context in contexts.items():
+        quiet(unit, run, context=context)
+    pre_docker(contexts[APP], run)
+    for unit in ('polymind-network-rollback.service', SERVICE):
+        first = properties(unit, run)
+        terminal(unit, first)
+        with CgroupProof(unit, run) as group:
+            if properties(unit, run) != first:
+                raise ContainmentError('READMISSION_LIFECYCLE_CHANGED')
+            group.revalidate()
+    with locked():
+        if readmission_binding() != (binding, manifest) or read_state(recovery=recovery) != (seal, state) or not guard_exists(run):
+            raise ContainmentError('READMISSION_CONTEXT_CHANGED')
+        archive = DIRECTORY.parent/('history-' + seal['id'])
+        if archive.exists() or archive.is_symlink():
+            raise ContainmentError('READMISSION_HISTORY_CONFLICT')
+        # Validate all six new installed identities before archiving anything.
+        targets = {str(SYSTEM/APP), str(SYSTEM/UPDATER), str(SYSTEM/'docker.service.d/polymind-network.conf'),
+                   str(POLICY), '/etc/polymind/compose.env', '/opt/polymind/docker-compose.phase19.yml'}
+        if set(manifest['files']) != targets:
+            raise ContainmentError('READMISSION_TARGETS')
+        for target in targets:
+            mode = 0o600 if target in {str(POLICY), '/etc/polymind/compose.env'} else 0o644
+            if digest(trusted(target, mode)) != manifest['files'][target]['installed_sha256']:
+                raise ContainmentError('READMISSION_INSTALLED_IDENTITY')
+        for unit in (APP, UPDATER):
+            if trusted(RUNTIME/(unit + '.d')/INHIBIT_NAME, 0o644) != INHIBIT_RAW:
+                raise ContainmentError('READMISSION_INHIBITION_CHANGED')
+        run.check()
+        os.rename(DIRECTORY, archive)  # Original lock/seal/state bytes retained.
+        os.rename(DIRECTORY.parent/'recovered.json', archive/'recovered.json')
+        DIRECTORY.mkdir(mode=0o700)
+        fd = os.open(DIRECTORY/'lock', os.O_CREAT | os.O_EXCL | os.O_WRONLY | os.O_NOFOLLOW, 0o600)
+        os.close(fd)
+        new_seal = dict(version='phase19-containment-seal/1', id=binding['new_id'], boot_id=boot_id(),
+                        program_sha256=digest(trusted(Path(__file__), 0o644)),
+                        docker_gate_sha256=manifest['docker_gate_sha256'],
+                        application_gate_sha256=manifest['application_gate_sha256'])
+        write('seal.json', new_seal, exclusive=True)
+        write('state.json', dict(version='phase19-containment-state/1', id=binding['new_id'], phase='handoff'), exclusive=True)
+        sync_directory()
+        for parent in (archive, DIRECTORY.parent):
+            fd = os.open(parent, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+            try:
+                os.fsync(fd)
+            finally:
+                os.close(fd)
+        # Only exact owned old inhibitions may be removed. The independent
+        # guard and new handoff phase still deny all ordinary workload admission.
+        for unit in (APP, UPDATER):
+            dropin = RUNTIME/(unit + '.d')/INHIBIT_NAME
+            if trusted(dropin, 0o644) != INHIBIT_RAW:
+                raise ContainmentError('READMISSION_INHIBITION_CHANGED')
+            dropin.unlink()
+            mask = RUNTIME/unit
+            if mask.is_symlink() and mask.readlink() == Path('/dev/null') and root_owned(mask.lstat()):
+                mask.unlink()
+        run(['/usr/bin/systemctl', 'daemon-reload'])
+        if not guard_exists(run):
+            raise ContainmentError('READMISSION_GUARD_MISSING')
+    return 'handoff'
+
+
+def finish_successor(run=command):
+    """A second explicit decision, after real management-only bootstrap proof."""
+    run = Operations(run)
+    binding, _ = readmission_binding()
+    run(['/usr/bin/python3', '-I', str(Path(__file__).with_name('network_rollback.py')),
+         'check', str(DIRECTORY.parent/'manifest.json')])
+    bootstrap_admission('check', run)
+    with locked():
+        seal, state = read_state()
+        if seal['id'] != binding['new_id'] or seal['boot_id'] != boot_id() or state['phase'] != 'handoff' or not guard_exists(run):
+            raise ContainmentError('READMISSION_NOT_PENDING')
+        policy, program, doc, semantics = bootstrap_inputs()
+        observed = run(['/usr/sbin/nft', '-s', '-t', '-y', '-T', 'list', 'table', 'inet', POLICY_TABLE])
+        semantics['validated_enforcement'](doc, observed)
+        model = semantics['enforcement_model'](observed)
+        live = model['chains']['host_https_live']['rules']
+        if (any(model['chains'][p + '_' + direction]['rules'] for p in ('provider', 'api_identity', 'ui_identity')
+                for direction in ('live', 'reply')) or len(live) != 1 or float(live[0][3]) <= time.time() + 20):
+            raise ContainmentError('READMISSION_APPLICATION_OR_MANAGEMENT_STATE')
+        listing = decode(run(['/usr/sbin/nft', '-j', 'list', 'table', 'inet', POLICY_TABLE]))
+        management = False
+        for item in listing['nftables']:
+            obj = item.get('set', item.get('element', {}))
+            if obj.get('name') == 'host_https' and obj.get('elem'):
+                management = True
+            if obj.get('name') in {'provider', 'api_identity', 'ui_identity', 'api_binding', 'ui_binding', 'api_return', 'ui_return', 'gateway'} and obj.get('elem'):
+                raise ContainmentError('READMISSION_APPLICATION_MEMBERSHIP')
+        if not management:
+            raise ContainmentError('READMISSION_MANAGEMENT_EMPTY')
+        # Exact future timer, same policy window, and full existing closure margin.
+        if not re.fullmatch(r'\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ', binding['rollback_at']):
+            raise ContainmentError('READMISSION_ROLLBACK_MARGIN')
+        deadline = datetime.fromisoformat(binding['rollback_at'].replace('Z', '+00:00'))
+        if deadline.tzinfo != timezone.utc or not time.time() + 300 < deadline.timestamp() <= datetime.fromisoformat(binding['valid_until'].replace('Z', '+00:00')).timestamp():
+            raise ContainmentError('READMISSION_ROLLBACK_MARGIN')
+        timer = run(['/usr/bin/systemctl', 'show', 'polymind-network-rollback.timer',
+                     '--property=ActiveState,NextElapseUSecRealtime'])
+        wanted = deadline.strftime('%a %Y-%m-%d %H:%M:%S UTC')
+        if set(timer.splitlines()) != {'ActiveState=active', 'NextElapseUSecRealtime=' + wanted}:
+            raise ContainmentError('READMISSION_TIMER_NOT_ARMED')
+        if readmission_binding()[0] != binding or read_state() != (seal, state):
+            raise ContainmentError('READMISSION_CONTEXT_CHANGED')
+        # The validated ordinary baseline denies application traffic already.
+        # If interrupted before ready is recorded, admission stays closed.
+        run(['/usr/sbin/nft', 'delete', 'table', 'inet', TABLE])
+        change(state, 'ready')
+        run.check()
+    return 'ready'
+
+
 def main():
+    global STAGE
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('action', choices=('prepare', 'engage', 'reconcile', 'admit', 'stopped', 'retire', 'check-stopped', 'check-inhibited',
                                           'admission-condition', 'updater-stop-post', 'bootstrap-clear',
-                                          'bootstrap-record', 'admit-network'))
+                                          'bootstrap-record', 'admit-network', 'check-pre-docker', 'prepare-successor', 'finish-successor'))
     parser.add_argument('manifest', nargs='?', type=Path)
     parser.add_argument('--context-stdin', action='store_true')
+    parser.add_argument('--recovery', action='store_true')
     args = parser.parse_args()
     if os.geteuid() != 0:
         raise SystemExit('containment: root custody required')
     try:
+        STAGE = args.action
+        recovery = recovery_binding() if args.recovery else None
+        if recovery is not None and args.action not in {'engage', 'reconcile', 'stopped', 'check-inhibited', 'check-stopped', 'check-pre-docker'}:
+            raise ContainmentError('RECOVERY_ACTION_REFUSED')
         context = None
         if args.context_stdin:
-            if args.action not in {'check-stopped', 'check-inhibited', 'bootstrap-record'}:
+            if args.action not in {'check-stopped', 'check-inhibited', 'bootstrap-record', 'check-pre-docker'}:
                 raise ContainmentError('UNSUPPORTED_CONTEXT')
             # Internal root callback sends one small JSON record over a pipe.
             # Never wait for interactive input/EOF outside the helper envelope.
@@ -882,7 +1273,9 @@ def main():
             if len(raw) > 16384:
                 raise ContainmentError('OVERSIZED_CONTEXT')
             context = decode(raw)
-        if args.action in {'bootstrap-clear', 'bootstrap-record', 'admit-network'}:
+        if args.action in {'prepare-successor', 'finish-successor'}:
+            print(prepare_successor() if args.action == 'prepare-successor' else finish_successor())
+        elif args.action in {'bootstrap-clear', 'bootstrap-record', 'admit-network'}:
             action = {'bootstrap-clear': 'clear', 'bootstrap-record': 'record', 'admit-network': 'check'}[args.action]
             result = bootstrap_admission(action, command, context=context)
             print(json.dumps(result, sort_keys=True) if action == 'clear' else 'bootstrapped' if action == 'check' else action)
@@ -904,8 +1297,10 @@ def main():
             retire()
             print('retired')
         elif args.action == 'stopped':
-            stopped()
+            stopped(recovery=recovery)
             print('stopped')
+        elif args.action == 'check-pre-docker':
+            print(pre_docker(context))
         elif args.action in {'check-stopped', 'check-inhibited'}:
             if str(args.manifest) not in {APP, UPDATER}:
                 raise ContainmentError('unreviewed service')
@@ -916,16 +1311,16 @@ def main():
                 check_inhibited(str(args.manifest), Operations(command), context=context)
                 print('inhibited')
         else:
-            phase = reconcile(engage=args.action == 'engage')
+            phase = reconcile(engage=args.action == 'engage', recovery=recovery)
             if args.action == 'admit' and phase != 'ready':
                 raise ContainmentError('rollback prevents admission')
             print(phase)
-    except LockBusy:
-        raise SystemExit('containment: busy; admission denied; engagement not acknowledged') from None
-    except ContainmentError as exc:
-        raise SystemExit('containment: denied: ' + str(exc) + '; independent recovery required') from None
-    except (OSError, ValueError, KeyError, TypeError, SyntaxError, IndexError, subprocess.SubprocessError):
-        raise SystemExit('containment: denied; independent recovery required') from None
+    except (OSError, ValueError, KeyError, TypeError, SyntaxError, IndexError, subprocess.SubprocessError) as error:
+        kind = type(error).__name__
+        kind = kind if re.fullmatch(r'[A-Za-z][A-Za-z0-9_]{0,40}', kind) else 'Error'
+        reason = str(error) if isinstance(error, ContainmentError) and re.fullmatch(r'[A-Z_]{1,64}', str(error)) else 'CONTROL_REFUSAL'
+        metadata = ''.join(f' {key}={getattr(error, key)}' for key in ('errno', 'returncode') if type(getattr(error, key, None)) is int)
+        raise SystemExit(f'containment: denied; stage={STAGE} reason={reason} type={kind}{metadata}; independent recovery required') from None
 
 
 if __name__ == '__main__':

@@ -48,11 +48,41 @@ class PolicyError(ValueError):
     """A closed policy is required; details stay out of public logs."""
 
 
+def failure(stage, error, *, action='bootstrap'):
+    """Only fixed stages, bounded types and numeric metadata cross the log boundary."""
+    kind = type(error).__name__
+    if not re.fullmatch(r'[A-Za-z][A-Za-z0-9_]{0,40}', kind):
+        kind = 'Error'
+    reasons = {'untrusted input parent': 'INPUT_PARENT', 'private input parent required': 'INPUT_PARENT_MODE',
+               'untrusted input': 'INPUT_CUSTODY', 'input changed during read': 'INPUT_CHANGED',
+               'bootstrap inputs changed': 'INPUT_CHANGED', 'subprocess failure': 'SUBPROCESS',
+               'management bootstrap unavailable': 'MANAGEMENT_DNS', 'management bootstrap expired': 'MANAGEMENT_EXPIRED',
+               'management bootstrap outside window': 'MANAGEMENT_WINDOW',
+               'flow offload incompatible with per-packet expiry': 'FLOW_OFFLOAD',
+               'table ownership conflict': 'TABLE_OWNERSHIP'}
+    reason = reasons.get(str(error), 'REFUSED')
+    fields = [f'action={action}', f'stage={stage}', f'reason={reason}', f'type={kind}']
+    for key in ('errno', 'returncode'):
+        value = getattr(error, key, None)
+        if type(value) is int:
+            fields.append(f'{key}={value}')
+    child = getattr(error, 'child_stage', None)
+    if child is not None and re.fullmatch(r'[a-z-]{1,48}', child):
+        fields.append('child_stage=' + child)
+    return 'network-policy: closed; operator review required; ' + ' '.join(fields)
+
+
 def command(args, *, data=None, timeout=8):
     result = subprocess.run(args, input=data, text=True, capture_output=True,
                             timeout=timeout, check=False, env=dict(os.environ, TZ="UTC"))
     if result.returncode or len(result.stdout) > 262144:
-        raise PolicyError("subprocess failure")
+        error = PolicyError("subprocess failure")
+        error.returncode = result.returncode
+        if args[:2] == ['/usr/bin/python3', '-I'] and CONTAINMENT in args:
+            match = re.search(r'\bstage=([a-z-]{1,48})\b', result.stderr[:1024])
+            if match:
+                error.child_stage = match[1]
+        raise error
     return result.stdout
 
 
@@ -597,14 +627,17 @@ def replace_sets(entries, selected=None):
     return "\n".join(lines) + "\n"
 
 
-def snapshot(doc, bound, resolver=resolve, now=None, provenance=None):
+def snapshot(doc, bound, resolver=resolve, now=None, provenance=None, *, profiles=None):
     now = time.time() if now is None else now
     denied = [ipaddress.ip_network(n) for n in doc["denied_networks"]]
     entries, addresses = Snapshot(), {}
     active = utc(doc["window"]["from"]) <= now < utc(doc["window"]["until"])
     remaining = min(utc(doc["window"]["until"]), utc(doc["valid_until"])) - now
     began = time.monotonic()
-    for profile in sorted(PROFILES):
+    selected = PROFILES if profiles is None else set(profiles)
+    if not selected <= PROFILES:
+        raise PolicyError('unknown profile')
+    for profile in sorted(selected):
         if profile == "host_udp" and doc["names"][profile] == []:
             addresses[profile] = set()
             entries[profile] = []
@@ -634,11 +667,11 @@ def snapshot(doc, bound, resolver=resolve, now=None, provenance=None):
     # Check A AND AAAA even though external IPv6 is denied. A failed component
     # cannot establish non-overlap. This closes all three application profiles.
     app = ("provider", "api_identity", "ui_identity")
-    if (any(addresses[x] is None for x in app)
+    if set(app) <= selected and (any(addresses[x] is None for x in app)
             or addresses["provider"] & (addresses["api_identity"] | addresses["ui_identity"])):
         for x in app:
             entries[x] = []
-    if not doc["window"]["provider_enabled"]:
+    if 'provider' in selected and not doc["window"]["provider_enabled"]:
         entries["provider"] = []
     elapsed = time.monotonic() - began
     for profile, values in entries.items():
@@ -672,7 +705,7 @@ def nft(data):
     command(["/usr/sbin/nft", "-f", "-"], data=data)
 
 
-def bootstrap(doc):
+def bootstrap(doc, management=None):
     existing = json.loads(command(["/usr/sbin/nft", "-j", "list", "ruleset"]))
     if any("flowtable" in t for t in existing["nftables"]):
         raise PolicyError("flow offload incompatible with per-packet expiry")
@@ -681,7 +714,29 @@ def bootstrap(doc):
         current = command(["/usr/sbin/nft", "list", "table", "inet", TABLE])
         if f'comment "{MARKER}"' not in current:
             raise PolicyError("table ownership conflict")
-    nft(rules(doc))
+    transaction = rules(doc)
+    if management is not None:
+        # One kernel transaction: the baseline is never visible with empty
+        # management permissions. The same resolver, generator and deadlines
+        # govern bootstrap and the watcher. Application chains remain empty.
+        selected = {'host_https', 'host_udp'}
+        if set(management) != selected or not management['host_https']:
+            raise PolicyError('management bootstrap unavailable')
+        current = time.time()
+        if not utc(doc['window']['from']) <= current < min(utc(doc['window']['until']), utc(doc['valid_until'])):
+            raise PolicyError('management bootstrap outside window')
+        bounded = Snapshot()
+        for profile in selected:
+            deadline = min(management.deadlines[profile], current + MAX_AGE,
+                           utc(doc['window']['until']), utc(doc['valid_until']))
+            remaining = math.floor(deadline - current - APPLY_MARGIN)
+            bounded[profile] = [(address, min(ttl, remaining)) for address, ttl in management[profile]
+                                if min(ttl, remaining) > 0]
+            bounded.deadlines[profile] = deadline
+        if not bounded['host_https']:
+            raise PolicyError('management bootstrap expired')
+        transaction += replace_sets(bounded, selected=sorted(selected))
+    nft(transaction)
 
 
 def main(*, program=None):
@@ -691,6 +746,13 @@ def main(*, program=None):
     args = parser.parse_args()
     if os.geteuid() != 0:
         raise SystemExit("root custody required")
+    stage = 'policy-input'
+    def mark(value):
+        nonlocal stage
+        stage = value
+        if args.action != 'watch' or value == 'watch-startup':
+            print(f'network-policy: action={args.action} stage={value}', flush=True)
+    mark(stage)
     try:
         if args.action == "bootstrap":
             if program is None:
@@ -698,11 +760,13 @@ def main(*, program=None):
             policy_raw, doc, policy_identity = policy_input(args.policy)
         else:
             doc = private_json(args.policy)
+        mark('containment-reconcile')
         containment_phase()  # Restore independent denial before ordinary bootstrap.
         if args.action == "bootstrap":
             # Clear stale evidence before attempting a fresh bootstrap. Publish
             # only after the actual kernel transaction succeeded. Dependent gates
             # independently verify this record and the current immutable rules.
+            mark('bootstrap-clear')
             cleared = strict_json(command(["/usr/bin/python3", "-I", CONTAINMENT, "bootstrap-clear"], timeout=15))
             source, source_identity = program
             context = input_context(policy_raw, source, cleared)
@@ -710,48 +774,68 @@ def main(*, program=None):
                 if (policy_input(args.policy) != (policy_raw, doc, policy_identity)
                         or protected_bytes(Path(__file__), 0o644, 65536) != (source, source_identity)):
                     raise PolicyError("bootstrap inputs changed")
+            mark('management-resolution')
+            management = snapshot(doc, {}, profiles=('host_https', 'host_udp'))
+            if not management['host_https']:
+                raise PolicyError('management bootstrap unavailable')
+            mark('input-continuity')
             unchanged()
-            bootstrap(doc)  # Uses the document parsed from the captured bytes.
+            mark('kernel-transaction')
+            bootstrap(doc, management)  # Baseline + management commit atomically.
+            mark('input-continuity')
             unchanged()
+            mark('bootstrap-record')
             command(["/usr/bin/python3", "-I", CONTAINMENT, "--context-stdin", "bootstrap-record"],
                     data=json.dumps(context), timeout=15)
         elif args.action == "withdraw":
+            mark('stop-post-withdrawal')
             nft(replace_sets({}))
         else:
+            mark('watch-startup')
             while True:
                 # Withdraw before slow/failing DNS or topology checks; no LKG.
                 cleared = ("provider", "api_identity", "ui_identity", "api_binding",
                            "ui_binding", "api_return", "ui_return")
                 if doc["names"]["host_udp"] == []:
                     cleared += ("host_udp",)
+                stage = 'watch-withdrawal'
                 nft(replace_sets({}, selected=cleared))
                 try:
+                    stage = 'watch-inventory'
                     try:
                         bound = inventory(doc)
-                    except (PolicyError, ValueError, KeyError, OSError, subprocess.SubprocessError):
+                    except (PolicyError, ValueError, KeyError, TypeError, IndexError, OSError, subprocess.SubprocessError) as error:
+                        print(failure(stage, error, action='watch'), flush=True)
                         bound = {}
                     provenance = {"window": doc["window"], "profiles": {}}
+                    stage = 'watch-resolution'
                     entries = snapshot(doc, bound, provenance=provenance["profiles"])
                     provenance["prepared"] = entries
                     provenance["deadlines"] = entries.deadlines
                     # Custody/write failure must happen before permissions change.
+                    stage = 'watch-provenance'
                     record_provenance(provenance)
+                    stage = 'watch-containment'
                     if containment_phase() != "ready":
                         for key in APPLICATION_SETS:
                             entries[key] = []
+                    stage = 'watch-update'
                     nft(replace_sets(entries))
                     print("network-policy: update completed", flush=True)
-                except (PolicyError, ValueError, KeyError, OSError, subprocess.SubprocessError):
+                except (PolicyError, ValueError, KeyError, TypeError, IndexError, OSError, subprocess.SubprocessError) as error:
+                    print(failure(stage, error, action='watch'), flush=True)
+                    stage = 'watch-withdrawal'
                     nft(replace_sets({}))
                     print("network-policy: update denied", flush=True)
                 time.sleep(10)
-    except (PolicyError, ValueError, KeyError, OSError, subprocess.SubprocessError):
-        raise SystemExit("network-policy: closed; operator review required") from None
+    except (PolicyError, ValueError, KeyError, TypeError, IndexError, OSError, subprocess.SubprocessError) as error:
+        raise SystemExit(failure(stage, error, action=args.action)) from None
 
 
 def entrypoint():
     # Python may have initially loaded a different pathname revision. All actual
     # application/generation below runs from this exact captured/compiled source.
+    print('network-policy: action=entrypoint stage=source-input', flush=True)
     source = protected_bytes(Path(__file__), 0o644, 65536)
     captured = load_program(source[0], Path(__file__))
     captured['main'](program=source)
@@ -760,5 +844,5 @@ def entrypoint():
 if __name__ == "__main__":
     try:
         entrypoint()
-    except (OSError, ValueError, SyntaxError):
-        raise SystemExit("network-policy: closed; operator review required") from None
+    except (OSError, ValueError, SyntaxError) as error:
+        raise SystemExit(failure('source-input', error)) from None

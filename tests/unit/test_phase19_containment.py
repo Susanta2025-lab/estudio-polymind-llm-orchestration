@@ -462,7 +462,7 @@ def test_updater_condition_and_stop_post_contract(monkeypatch):
     assert 'network_containment.py admission-condition' in unit
     assert 'network_containment.py updater-stop-post' in unit
     assert unit.index('ExecCondition=')<unit.index('ExecStartPre=')
-    assert 'Restart=on-failure' in unit
+    assert 'Restart=no' in unit  # First failure is terminal pending operator review.
     monkeypatch.setattr(c.os,'geteuid',lambda:0)
     monkeypatch.setattr(c.sys,'argv',['helper','updater-stop-post'])
     monkeypatch.setenv('SERVICE_RESULT','exec-condition')

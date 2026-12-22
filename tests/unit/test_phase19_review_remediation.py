@@ -100,6 +100,9 @@ def bootstrap(tmp_path,monkeypatch):
     monkeypatch.setattr(c,'guard_exists',lambda _:False)
     now=policy.utc('2026-12-05T14:30:00Z')
     monkeypatch.setattr(policy.time,'time',lambda:now)
+    original_snapshot = policy.snapshot
+    monkeypatch.setattr(policy, 'snapshot', lambda doc, bound, **kw: original_snapshot(
+        doc, bound, resolver=lambda *_: ({'93.184.216.34'}, policy.time.monotonic() + 60, []), now=now, **kw))
     # Faithful COMPLETE synthetic table: 17 chains, 10 sets, all 51 immutable
     # rules, hooks/priorities/policies and policy-derived management/time guards.
     table=SimpleNamespace(text=policy.rules(doc).split('\n',2)[2])
@@ -185,7 +188,7 @@ def test_r02_bootstrap_record_only_after_kernel_success(bootstrap,monkeypatch,fa
         c.bootstrap_admission('record',bootstrap.run,context=json.loads(kwargs['data']))
         return 'record'
     monkeypatch.setattr(policy,'command',command)
-    def apply(doc):
+    def apply(doc, management=None):
         calls.append('kernel-apply')
         if failure:raise policy.PolicyError('synthetic bootstrap failed')
         bootstrap.table.text=policy.rules(doc).split('\n',2)[2]
@@ -445,7 +448,7 @@ def test_r05_real_bootstrap_snapshot_detects_replacement(bootstrap,monkeypatch,w
             if when=='after-load':publish_policy(bootstrap,operator_peer='100.100.100.2')
             return json.dumps(cleared)
         return c.bootstrap_admission('record',bootstrap.run,context=json.loads(kwargs['data']))
-    def apply(doc):
+    def apply(doc, management=None):
         applied.append(policy.rules(doc))
         if when=='after-apply':publish_policy(bootstrap,operator_peer='100.100.100.2')
         if when=='program-after-apply':c.POLICY_PROGRAM.write_bytes(c.POLICY_PROGRAM.read_bytes()+b'\n# replacement B\n')

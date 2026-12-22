@@ -160,6 +160,8 @@ class RollbackFixture(unittest.TestCase):
                             mask=Path('/run/systemd/system')/unit
                             if not mask.is_symlink():mask.symlink_to('/dev/null')
                     if args[1] == "show":
+                        if args[2] == 'docker.service':
+                            return 'ActiveState=active\nSubState=running\n'
                         live = mode == "updater" and args[2] == p.UPDATER
                         unit=args[2]
                         exists=Path('/etc/systemd/system',unit).exists()
