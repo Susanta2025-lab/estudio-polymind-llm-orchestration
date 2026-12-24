@@ -1,5 +1,9 @@
 # B03 deployment integration successor
 
+For completed pre-Docker recovery retained across another boot, see the
+[bounded recovery succession contract](phase_19_recovery_succession.md). Its new
+candidate remains subject to review and exact-commit CI before operational use.
+
 This supplement supersedes only the affected startup, host UDP, directory-custody and
 authority-lifecycle instructions in the V4/current private installation procedure.
 It is offline preparation, not installation, Azure activation or operational acceptance.
