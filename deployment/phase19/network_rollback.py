@@ -453,6 +453,16 @@ def _owned(info, mode):
     return (info.st_uid == 0 and info.st_gid == 0 and stat.S_IMODE(info.st_mode) == mode)
 
 
+def _private_parent(path, info):
+    path = Path(path)
+    if path == APPROVAL:
+        if not path.is_absolute() or '..' in path.parts or path.anchor != '/':
+            raise RollbackError('ambiguous fixed recovery approval')
+        return (stat.S_ISDIR(info.st_mode) and info.st_uid == 0 and
+                info.st_gid == 10001 and stat.S_IMODE(info.st_mode) == 0o700)
+    return _owned(info, 0o700)
+
+
 def _directory(path):
     for parent in (Path(path), *Path(path).parents):
         info = parent.lstat()
@@ -488,10 +498,12 @@ def _read(path, *, missing=False, mode=0o600, limit=16384):
     """Only final-component ENOENT is absence; bounded stable no-follow read."""
     path = Path(path)
     parent = _directory(path.parent)
-    if mode == 0o600 and not _owned(parent, 0o700):
+    if mode == 0o600 and not _private_parent(path, parent):
         raise RollbackError('recovery private parent custody')
     parent_fd = _dir_fd(path.parent)
     try:
+        if mode == 0o600 and not _private_parent(path, os.fstat(parent_fd)):
+            raise RollbackError('recovery private parent descriptor custody')
         try:
             fd = os.open(path.name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=parent_fd)
         except FileNotFoundError:
@@ -515,6 +527,8 @@ def _read(path, *, missing=False, mode=0o600, limit=16384):
                 identity(first) != identity(path.lstat())):
             raise RollbackError('recovery input changed')
         named = _directory(path.parent)
+        if mode == 0o600 and not _private_parent(path, named):
+            raise RollbackError('recovery private parent custody')
         if (parent.st_dev, parent.st_ino) != (named.st_dev, named.st_ino):
             raise RollbackError('recovery input parent changed')
         return raw
@@ -532,10 +546,12 @@ def _write(path, raw):
     _check_lock()
     if len(raw) > 65536:
         raise RollbackError('recovery preservation bound')
-    if not _owned(_directory(path.parent), 0o700):
+    if not _private_parent(path, _directory(path.parent)):
         raise RollbackError('recovery publication parent custody')
     parent_fd = _dir_fd(path.parent)
     try:
+        if not _private_parent(path, os.fstat(parent_fd)):
+            raise RollbackError('recovery publication parent descriptor custody')
         fd = os.open(path.name, os.O_CREAT | os.O_EXCL | os.O_WRONLY | os.O_NOFOLLOW, 0o600, dir_fd=parent_fd)
         with os.fdopen(fd, 'wb') as stream:
             stream.write(raw); stream.flush(); os.fsync(stream.fileno())
@@ -553,6 +569,8 @@ def _rename(source, target):
     """Linux no-clobber rename, including across distinct directories, never EXDEV fallback."""
     _check_lock()
     _directory(source.parent); _directory(target.parent)
+    if source == APPROVAL:
+        _read(source)  # Revalidate exact fixed file and parent before retirement.
     libc = ctypes.CDLL(None, use_errno=True)
     call = getattr(libc, 'renameat2', None)
     if call is None:
@@ -563,6 +581,8 @@ def _rename(source, target):
     try:
         b = _dir_fd(target.parent)
         try:
+            if source == APPROVAL and not _private_parent(source, os.fstat(a)):
+                raise RollbackError('recovery retirement parent custody')
             if call(a, os.fsencode(source.name), b, os.fsencode(target.name), 1):
                 raise OSError(ctypes.get_errno(), 'recovery no-clobber publication')
             os.fsync(a); os.fsync(b)

@@ -26,16 +26,18 @@ def succession(tmp_path, monkeypatch):
     original_lstat, original_fstat = Path.lstat, os.fstat
     temp_identity = (Path('/tmp').stat().st_dev, Path('/tmp').stat().st_ino)
     bad_owner = set()
+    metadata = {}
     class Metadata:
         def __init__(self, value): self.value = value
         def __getattr__(self, name):
             if name in {'st_uid','st_gid'}:
-                return 99 if self.value.st_ino in bad_owner else 0
+                return metadata.get(self.value.st_ino, {}).get(name, 99 if self.value.st_ino in bad_owner else 0)
             if name == 'st_mode' and (self.value.st_dev,self.value.st_ino) == temp_identity:
                 return self.value.st_mode & ~0o022
             return getattr(self.value, name)
         def __getitem__(self, index):
-            if index in (4,5): return self.st_uid
+            if index == 4: return self.st_uid
+            if index == 5: return self.st_gid
             return self.value[index]
     monkeypatch.setattr(Path, 'lstat', lambda p: Metadata(original_lstat(p)))
     monkeypatch.setattr(os, 'fstat', lambda fd: Metadata(original_fstat(fd)))
@@ -43,6 +45,7 @@ def succession(tmp_path, monkeypatch):
     system=tmp_path/'system';system.mkdir(mode=0o700)
     runtime=tmp_path/'runtime';runtime.mkdir(mode=0o700)
     etc=tmp_path/'etc';etc.mkdir(mode=0o700)
+    metadata[etc.lstat().st_ino] = {'st_gid': 10001}
     next_root=etc/'next';next_root.mkdir(mode=0o700)
     inputs=next_root/BOOT_B;inputs.mkdir(mode=0o700)
     canonical=tmp_path/'canonical';canonical.mkdir(mode=0o700)
@@ -182,7 +185,7 @@ def succession(tmp_path, monkeypatch):
             (runtime/unit).symlink_to('/dev/null');units[unit].update(LoadState='masked',FragmentPath=str(runtime/unit),Slice='')
         units['containerd.service'].update(ActiveState='inactive',SubState='dead',MainPID='0',ControlGroup='',TasksCurrent='[not set]')
         shutil.rmtree(proc/'9')
-    return SimpleNamespace(base=base,state=state,system=system,runtime=runtime,etc=etc,inputs=inputs,binding=binding,permission=permission,old=old,put=put,save=save,guard=guard,units=units,trace=trace,boot=boot,finish_runtime=finish_runtime,proc=proc,containers=containers,tasks=tasks,candidate=candidate,legacy=legacy,manifest=manifest,bad_owner=bad_owner)
+    return SimpleNamespace(base=base,state=state,system=system,runtime=runtime,etc=etc,inputs=inputs,binding=binding,permission=permission,old=old,put=put,save=save,guard=guard,units=units,trace=trace,boot=boot,finish_runtime=finish_runtime,proc=proc,containers=containers,tasks=tasks,candidate=candidate,legacy=legacy,manifest=manifest,bad_owner=bad_owner,metadata=metadata)
 
 
 def test_parent_receipt_conflict_must_precede_execute(tmp_path, monkeypatch):
@@ -555,7 +558,7 @@ def test_os_errors_leave_denial_and_no_automatic_resume(succession,monkeypatch,p
 
 
 def test_protected_read_bound_and_true_absence(succession):
-    f=succession;path=f.etc/'input'
+    f=succession;path=f.base/'input'
     assert r._read(path,missing=True) is None
     f.put(path,b'x'*16385)
     with pytest.raises(r.RollbackError):r._read(path)
@@ -623,3 +626,84 @@ def test_genuine_first_docker_backed_recovery_is_preserved(succession):
     assert json.loads((f.base/'recovered.json').read_bytes())['mode']=='docker'
     assert any(call[:2]==('/usr/bin/docker','info') for call in f.trace)
     assert not any(call[-1]=='check-pre-docker' for call in f.trace)
+
+
+@pytest.mark.parametrize('fault', ['parent-group-zero', 'parent-group-other', 'parent-owner',
+    'parent-mode', 'file-group', 'file-owner', 'file-mode', 'symlink', 'hardlink'])
+def test_fixed_parent_preflight_denial_preserves_predecessor(succession, fault):
+    f = succession
+    receipt = (f.base/'recovered.json').read_bytes()
+    approval = r.APPROVAL.read_bytes()
+    parent = f.metadata[f.etc.lstat().st_ino]
+    if fault == 'parent-group-zero': parent['st_gid'] = 0
+    if fault == 'parent-group-other': parent['st_gid'] = 42
+    if fault == 'parent-owner': parent['st_uid'] = 42
+    if fault == 'parent-mode': f.etc.chmod(0o710)
+    if fault == 'file-group': f.metadata[r.APPROVAL.lstat().st_ino] = {'st_gid': 10001}
+    if fault == 'file-owner': f.metadata[r.APPROVAL.lstat().st_ino] = {'st_uid': 42}
+    if fault == 'file-mode': r.APPROVAL.chmod(0o640)
+    if fault == 'symlink':
+        r.APPROVAL.rename(f.etc/'original'); r.APPROVAL.symlink_to(f.etc/'original')
+    if fault == 'hardlink': os.link(r.APPROVAL, f.etc/'alias')
+    with pytest.raises((r.RollbackError, OSError)):
+        r.prepare_recovery(f.inputs/'succession.json')
+    assert (f.base/'recovered.json').read_bytes() == receipt
+    assert r.APPROVAL.read_bytes() == approval
+    assert not (f.inputs/'retired-approval.json').exists()
+    assert not r.ENTRIES.exists() and not f.guard[0]
+
+
+@pytest.mark.parametrize('name', ['recovery-approval.json', 'compose.env', 'lock', 'state.json'])
+def test_fixed_parent_exception_does_not_cover_other_inputs(succession, name):
+    f = succession
+    directory = f.base/'unrelated'; directory.mkdir(mode=0o700)
+    f.metadata[directory.lstat().st_ino] = {'st_gid': 10001}
+    path = f.put(directory/name, b'input')
+    with pytest.raises(r.RollbackError, match='parent custody'): r._read(path)
+    sibling = f.put(f.etc/'sibling', b'input')
+    with pytest.raises(r.RollbackError, match='parent custody'): r._read(sibling)
+
+
+def test_fixed_parent_descriptor_group_is_checked(succession, monkeypatch):
+    f = succession
+    real = os.fstat
+    inode = f.etc.lstat().st_ino
+    def changed(fd):
+        info = real(fd)
+        if info.st_ino == inode:
+            class Changed:
+                st_gid = 42
+                def __getattr__(self, name): return getattr(info, name)
+            return Changed()
+        return info
+    monkeypatch.setattr(os, 'fstat', changed)
+    with pytest.raises(r.RollbackError, match='descriptor custody'): r._read(r.APPROVAL)
+
+
+def test_fixed_parent_replacement_during_read_is_denied(succession, monkeypatch):
+    f = succession
+    real = os.fdopen
+    def replaced(fd, *args, **kwargs):
+        stream = real(fd, *args, **kwargs)
+        f.etc.rename(f.etc.with_name('old-etc'))
+        f.etc.mkdir(mode=0o700)
+        f.metadata[f.etc.lstat().st_ino] = {'st_gid': 10001}
+        f.put(r.APPROVAL, stream.read()); stream.seek(0)
+        return stream
+    monkeypatch.setattr(os, 'fdopen', replaced)
+    with pytest.raises(r.RollbackError, match='changed'): r._read(r.APPROVAL)
+
+
+@pytest.mark.parametrize('operation', ['write', 'retire'])
+def test_fixed_publication_and_retirement_recheck_parent(succession, operation):
+    f = succession
+    original = r.APPROVAL.read_bytes()
+    with r.recovery_lock():
+        if operation == 'write': r.APPROVAL.unlink()
+        f.metadata[f.etc.lstat().st_ino]['st_gid'] = 42
+        with pytest.raises(r.RollbackError, match='parent custody'):
+            if operation == 'write': r._write(r.APPROVAL, original)
+            else: r._rename(r.APPROVAL, f.inputs/'retired-approval.json')
+    assert not (f.inputs/'retired-approval.json').exists()
+    if operation == 'write': assert not r.APPROVAL.exists()
+    else: assert r.APPROVAL.read_bytes() == original
